@@ -2,12 +2,12 @@
   "cleanUrls": true,
   "rewrites": [
     {
-      "source": "/api/:path((?!_primary$|_render$).+)",
-      "destination": "/api/_primary?__zenoxi_api_path=:path"
+      "source": "/api/:path((?!zenoxi-primary$|zenoxi-render$).+)",
+      "destination": "/api/zenoxi-primary?__zenoxi_api_path=:path"
     },
     {
       "source": "/render-api/:path*",
-      "destination": "/api/_render?__zenoxi_api_path=:path"
+      "destination": "/api/zenoxi-render?__zenoxi_api_path=:path"
     },
     {
       "source": "/ai-chat",
