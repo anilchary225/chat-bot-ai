@@ -35,7 +35,7 @@ async function wakeRender(fetcher, signal) {
   return false;
 }
 
-export async function fetchWithFallback(fetcher, url, init) {
+export async function fetchWithFallback(fetcher, url, init, directFallback) {
   const method = (init.method || "GET").toUpperCase();
   if (!canRetry(url.pathname, method)) return fetcher(url, init);
 
@@ -54,8 +54,8 @@ export async function fetchWithFallback(fetcher, url, init) {
 
   if (await wakeRender(fetcher, init.signal)) {
     await response?.body?.cancel().catch(() => {});
-    const fallback = new URL(url);
-    fallback.pathname = "/render-api" + url.pathname.slice(4);
+    const fallback = directFallback || new URL(url);
+    if (!directFallback) fallback.pathname = "/render-api" + url.pathname.slice(4);
     return withDeadline(fetcher, fallback, init, 110_000);
   }
   if (response) return response;

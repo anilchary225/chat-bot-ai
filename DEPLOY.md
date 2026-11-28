@@ -38,7 +38,17 @@ Use the existing Vite project with root directory `frontend`. Remove any product
 | `RENDER_API_ORIGIN` | HTTPS Render origin, without `/api`. The current app URL is the default. |
 | `API_PROXY_SECRET` | Shared secret from the backend configuration. Keep it out of Vite variables. |
 
-Vercel rewrites `/api/:path` and `/render-api/:path` through streaming Node handlers. These sign the platform-provided IP and forward requests to the configured HTTPS origin. Existing SPA rewrites follow the API routes. Keep Fluid compute enabled for the 120-second function setting. **To preserve the app's 10 MB uploads**, enable Vercel's [20 MiB request body opt-in](https://vercel.com/changelog/vercel-functions-now-support-request-bodies-up-to-20mib) and its required 4 GB Performance setting before cutting over. Validate availability and cost on your project. If it's unavailable, keep the existing direct API setup until a separate upload path is ready. The default [4.5 MB Vercel function limit](https://vercel.com/docs/functions/limitations) would reject valid uploads.
+Vercel rewrites `/api/:path` and `/render-api/:path` through streaming Node handlers. These sign the platform-provided IP and forward requests to the configured HTTPS origin. Existing SPA rewrites follow the API routes. Keep Fluid compute enabled for the 120-second function setting.
+
+On Vercel Hobby, set `VITE_EC2_UPLOAD_ORIGIN` to the EC2 HTTPS origin and set
+`ALLOW_DIRECT_UPLOADS=true` on EC2 with the provided Nginx config and loopback-only
+Uvicorn settings. Supported authenticated multipart uploads of files 4 MiB or
+larger then go directly to EC2, preserving the 10 MiB app limit. Nginx sets
+`X-Real-IP` from its connection, and the backend limits the exception to the upload
+routes. For an alternate Render backend, also set `VITE_RENDER_UPLOAD_ORIGIN` to
+its public HTTPS origin. Resume analysis and general tailoring can use that
+direct route after Render wakes if EC2 is unavailable. The backend must allow the
+frontend origin in its CORS settings for direct uploads.
 
 The read and safe POST fallback waits up to 90 seconds for Render to wake, then submits the actual request once. The external widget also retries its public config read while Render wakes. Existing widget snippets with an explicit backend URL still use that URL.
 
@@ -56,7 +66,7 @@ Automatic replay excludes actions with side effects, including chat and widget m
 
 - [ ] Check the Free plan end date and remaining credits in AWS Billing. Set a reminder before the earlier limit.
 - [ ] Confirm Render's OpenRouter configuration, capacity and database health. Test sign-in, NDJSON chat, resume exports, widget config and existing webhooks.
-- [ ] Remove the Vercel `EC2_API_ORIGIN` setting for Production and redeploy the frontend project configuration. Both public API paths then use Render through the signed proxy.
+- [ ] For a Hobby rollback, set Vercel Production `VITE_API_URL` to the direct Render origin, clear the EC2 origin variables, and redeploy. Direct Render calls preserve large uploads.
 - [ ] Repeat the production smoke checks and check for any external webhook, widget or email links that still target AWS.
 - [ ] After confirming the switch, stop or remove unused AWS resources as appropriate and check Billing for remaining volumes, snapshots and public IPs.
 

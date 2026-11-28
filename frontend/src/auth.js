@@ -2,6 +2,10 @@ import { fetchWithFallback } from "./apiFailover.js";
 
 // Session token for the signed-in user, attached to every request to the API.
 const TOKEN = "zenoxi-token";
+const DIRECT_UPLOAD_PATH = /^\/api\/(?:chats\/[0-9a-f]{24}\/documents|agents\/[0-9a-f]{24}\/sources\/file|resume\/(?:analyze|tailor-general))\/?$/;
+const DIRECT_UPLOAD_THRESHOLD = 4 * 1024 * 1024;
+const ec2UploadOrigin = import.meta.env.VITE_EC2_UPLOAD_ORIGIN;
+const renderUploadOrigin = import.meta.env.VITE_RENDER_UPLOAD_ORIGIN || "https://chat-bot-ai-ouc2.onrender.com";
 
 export function getToken() {
   try { return localStorage.getItem(TOKEN); } catch { return null; }
@@ -33,9 +37,21 @@ export function installAuthFetch(apiBase) {
     if (token && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
     const options = { ...init, headers };
     // Existing API calls pass URL strings. Preserve native Request semantics for other callers.
-    const response = !apiBase && !(input instanceof Request)
-      ? await fetchWithFallback(original, url, options)
-      : await original(input, options);
+    let response;
+    if (!apiBase && !(input instanceof Request)) {
+      const file = init.body instanceof FormData ? init.body.get("file") : null;
+      if (ec2UploadOrigin && (init.method || "GET").toUpperCase() === "POST"
+          && DIRECT_UPLOAD_PATH.test(url.pathname) && file?.size >= DIRECT_UPLOAD_THRESHOLD) {
+        const path = url.pathname + url.search;
+        response = await fetchWithFallback(
+          original, new URL(path, ec2UploadOrigin), options, new URL(path, renderUploadOrigin),
+        );
+      } else {
+        response = await fetchWithFallback(original, url, options);
+      }
+    } else {
+      response = await original(input, options);
+    }
     if (response.status === 401 && token && !url.pathname.startsWith("/api/auth/")) {
       setToken(null);
       window.dispatchEvent(new Event("zenoxi:signed-out"));

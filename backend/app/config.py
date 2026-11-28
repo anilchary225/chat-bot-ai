@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     aws_free_tier_end_at: datetime | None = None
     api_proxy_secret: str | None = None
     require_signed_api_proxy: bool = False
+    allow_direct_uploads: bool = False
     llm_requests_per_minute: int = Field(default=30, ge=1)
     llm_max_input_chars: int = Field(default=160000, ge=1)
     llm_max_output_tokens: int = Field(default=4000, ge=1)

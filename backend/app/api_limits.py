@@ -16,6 +16,9 @@ MODEL_ROUTE = re.compile(
     r"/api/(?:chats/[^/]+/messages|resume/tailor(?:-general)?|"
     r"agents/[^/]+/(?:interview|profile/generate|test)|public/agents/[^/]+/chat)/?"
 )
+DIRECT_UPLOAD_ROUTE = re.compile(
+    r"/api/(?:chats/[0-9a-f]{24}/documents|agents/[0-9a-f]{24}/sources/file|resume/(?:analyze|tailor-general))/?"
+)
 
 
 def signed_client_ip(request: Request) -> str | None:
@@ -53,6 +56,24 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def direct_upload_ip(request: Request) -> str | None:
+    if (
+        not settings.allow_direct_uploads
+        or request.client is None
+        or request.client.host != "127.0.0.1"
+        or request.method != "POST"
+        or not DIRECT_UPLOAD_ROUTE.fullmatch(request.url.path)
+        or not request.headers.get("content-type", "").lower().startswith("multipart/form-data;")
+        or not request.headers.get("authorization", "").lower().startswith("bearer ")
+    ):
+        return None
+    try:
+        # Nginx replaces this header with the address of its client.
+        return str(ipaddress.ip_address(request.headers.get("x-real-ip", "")))
+    except ValueError:
+        return None
+
+
 class ApiLimits:
     def __init__(self, app):
         self.app = app
@@ -64,7 +85,7 @@ class ApiLimits:
         request = Request(scope)
         path = scope.get("path", "")
         if path.startswith("/api/") and path.rstrip("/") != "/api/health" and request.method != "OPTIONS":
-            verified_ip = signed_client_ip(request)
+            verified_ip = signed_client_ip(request) or direct_upload_ip(request)
             if settings.require_signed_api_proxy and not verified_ip:
                 response = JSONResponse({"detail": "API proxy authentication required."}, status_code=403)
                 return await response(scope, receive, send)
