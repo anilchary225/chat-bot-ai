@@ -178,8 +178,7 @@ class KeyFailoverTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_bedrock_converse_stream_reads_text_and_closes_connection(self):
         self.settings.bedrock_model_id = 'nova-profile'
-        client = MagicMock()
-        client.__enter__.return_value = client
+        client = MagicMock(spec=["converse_stream", "close"])
         events = MagicMock()
         events.__iter__.return_value = iter([
             {'contentBlockDelta': {'delta': {'reasoningContent': {'text': 'internal'}}}},
@@ -191,7 +190,7 @@ class KeyFailoverTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(router.bedrock, '_client', return_value=client):
             self.assertEqual(await self.stream(), 'Nova reply')
         events.close.assert_called_once()
-        client.__exit__.assert_called_once()
+        client.close.assert_called_once()
         self.assertEqual(self.calls, [])
 
     async def test_bedrock_completion_failure_falls_back_and_private_keys_bypass_bedrock(self):

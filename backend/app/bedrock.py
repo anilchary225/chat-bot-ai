@@ -38,13 +38,13 @@ def request(model_id: str, messages: list[dict], temperature: float, max_tokens:
 
 
 def complete(region: str | None, payload: dict) -> str:
-    with _client(region) as client:
+    with closing(_client(region)) as client:
         result = client.converse(**payload)
     return "".join(block.get("text", "") for block in result["output"]["message"]["content"])
 
 
 def _tokens(region: str | None, payload: dict):
-    with _client(region) as client, closing(client.converse_stream(**payload)["stream"]) as events:
+    with closing(_client(region)) as client, closing(client.converse_stream(**payload)["stream"]) as events:
         finished = False
         for event in events:
             if any(key.endswith("Exception") for key in event):

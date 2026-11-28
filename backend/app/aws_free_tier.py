@@ -1,6 +1,7 @@
 """Admin-only AWS Free plan reporting."""
 import asyncio
 import logging
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -22,11 +23,11 @@ def read_plan() -> dict:
     import boto3
     from botocore.config import Config
 
-    with boto3.client(
+    with closing(boto3.client(
         "freetier",
         region_name="us-east-1",
         config=Config(connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 1}),
-    ) as client:
+    )) as client:
         plan = client.get_account_plan_state()
     credits = plan.get("accountPlanRemainingCredits") or {}
     return {
