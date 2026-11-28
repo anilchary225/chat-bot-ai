@@ -1,15 +1,18 @@
-"""OpenRouter completions with ordered key failover and per-worker cooldowns."""
+"""Backend completions with optional Bedrock and OpenRouter key failover."""
+import asyncio
 import hashlib
 import json
 import logging
 import time
+from contextlib import aclosing
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 
 import httpx
+from . import bedrock
 from .config import settings
 
-logger = logging.getLogger("zenoxi.openrouter")
+logger = logging.getLogger("uvicorn.error.zenoxi.openrouter")
 # No raw keys in cooldown state or logs.
 _cooldowns: dict[str, tuple[float, int]] = {}
 _RETRYABLE = {401, 402, 403, 404, 408, 429}
@@ -111,14 +114,15 @@ def _parse(raw: str) -> dict:
         raise _error(502) from None
 
 
-async def stream_chat(messages: list[dict], api_key: str | None = None, max_tokens: int | None = None):
+async def _stream_chat(messages: list[dict], api_key: str | None = None, max_tokens: int | None = None):
     url = f"{settings.openrouter_base_url.rstrip('/')}/chat/completions"
     payload = {"model": settings.openrouter_model, "messages": messages, "stream": True, "temperature": 0.7,
                **({"max_tokens": max_tokens} if max_tokens else {})}
-    timeout = httpx.Timeout(connect=10.0, read=180.0, write=30.0, pool=10.0)
+    timeout = httpx.Timeout(connect=5.0, read=25.0, write=10.0, pool=5.0)
     last_error = None
     for key in _available_keys(api_key):
         sent = False
+        started = time.monotonic()
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
                 async with client.stream("POST", url, json=payload, headers=_headers(key)) as response:
@@ -140,6 +144,8 @@ async def stream_chat(messages: list[dict], api_key: str | None = None, max_toke
                             yield token
             if not sent:
                 raise _error(502)
+            logger.info("Model answered provider=openrouter mode=stream duration_ms=%d",
+                        int((time.monotonic() - started) * 1000))
             return
         except (httpx.HTTPStatusError, httpx.RequestError) as exc:
             if not _retryable(exc):
@@ -152,14 +158,15 @@ async def stream_chat(messages: list[dict], api_key: str | None = None, max_toke
     raise last_error
 
 
-async def complete_chat(messages: list[dict], temperature: float = 0.3, max_tokens: int = 4000,
+async def _complete_chat(messages: list[dict], temperature: float = 0.3, max_tokens: int = 4000,
                         api_key: str | None = None) -> str:
     url = f"{settings.openrouter_base_url.rstrip('/')}/chat/completions"
     payload = {"model": settings.openrouter_model, "messages": messages,
                "temperature": temperature, "max_tokens": max_tokens}
-    timeout = httpx.Timeout(connect=10.0, read=240.0, write=30.0, pool=10.0)
+    timeout = httpx.Timeout(connect=5.0, read=25.0, write=10.0, pool=5.0)
     last_error = None
     for key in _available_keys(api_key):
+        started = time.monotonic()
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
                 response = await client.post(url, json=payload, headers=_headers(key))
@@ -169,6 +176,8 @@ async def complete_chat(messages: list[dict], temperature: float = 0.3, max_toke
                 answer = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
                 if not answer.strip():
                     raise _error(502)
+                logger.info("Model answered provider=openrouter mode=complete duration_ms=%d",
+                            int((time.monotonic() - started) * 1000))
                 return answer
         except (httpx.HTTPStatusError, httpx.RequestError) as exc:
             if not _retryable(exc):
@@ -176,3 +185,77 @@ async def complete_chat(messages: list[dict], temperature: float = 0.3, max_toke
             _cool_down(key, exc)
             last_error = exc
     raise last_error
+
+
+def _output_budget(messages: list[dict], requested: int | None) -> int:
+    if sum(len(str(message.get("content", ""))) for message in messages) > settings.llm_max_input_chars:
+        raise _error(413)
+    return min(requested or settings.llm_max_output_tokens, settings.llm_max_output_tokens)
+
+
+async def stream_chat(messages: list[dict], api_key: str | None = None, max_tokens: int | None = None):
+    budget = _output_budget(messages, max_tokens)
+    deadline = time.monotonic() + 85
+    if settings.bedrock_model_id and not api_key:
+        started = time.monotonic()
+        sent = False
+        try:
+            payload = bedrock.request(settings.bedrock_model_id, messages, 0.7, budget)
+            async with aclosing(bedrock.stream(settings.aws_region, payload)) as source:
+                # Reserve time for OpenRouter if Bedrock cannot start the reply.
+                async with asyncio.timeout(15):
+                    first_token = await anext(source)
+                sent = True
+                yield first_token
+                while True:
+                    async with asyncio.timeout(deadline - time.monotonic()):
+                        token = await anext(source, None)
+                    if token is None:
+                        break
+                    yield token
+            logger.info("Model answered provider=bedrock mode=stream duration_ms=%d",
+                        int((time.monotonic() - started) * 1000))
+            return
+        except Exception as exc:
+            logger.warning("Bedrock stream failed error_type=%s output_started=%s", type(exc).__name__, sent)
+            if sent:
+                raise RuntimeError("Bedrock stream interrupted") from None
+    stream = _stream_chat(messages, api_key=api_key, max_tokens=budget)
+    try:
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise _error(504)
+            try:
+                async with asyncio.timeout(remaining):
+                    token = await anext(stream)
+            except StopAsyncIteration:
+                return
+            except TimeoutError:
+                raise _error(504) from None
+            yield token
+    finally:
+        await stream.aclose()
+
+
+async def complete_chat(messages: list[dict], temperature: float = 0.3, max_tokens: int = 4000,
+                        api_key: str | None = None) -> str:
+    budget = _output_budget(messages, max_tokens)
+    try:
+        async with asyncio.timeout(40):
+            if settings.bedrock_model_id and not api_key:
+                started = time.monotonic()
+                try:
+                    payload = bedrock.request(settings.bedrock_model_id, messages, temperature, budget)
+                    async with asyncio.timeout(15):
+                        answer = await asyncio.to_thread(bedrock.complete, settings.aws_region, payload)
+                    if not answer.strip():
+                        raise RuntimeError("Empty Bedrock response")
+                    logger.info("Model answered provider=bedrock mode=complete duration_ms=%d",
+                                int((time.monotonic() - started) * 1000))
+                    return answer
+                except Exception as exc:
+                    logger.warning("Bedrock completion failed error_type=%s", type(exc).__name__)
+            return await _complete_chat(messages, temperature, budget, api_key)
+    except TimeoutError:
+        raise _error(504) from None

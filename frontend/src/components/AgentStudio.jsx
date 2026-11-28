@@ -569,8 +569,9 @@ function InstallTab({ apiBase, agent, onAgent, onError }) {
   const [domain, setDomain] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const snippet = `<script src="${window.location.origin}/widget.js" data-agent="${agent.public_key}" data-api="${apiBase}" async></script>`;
-  const preview = `${window.location.origin}/widget-demo.html?agent=${agent.public_key}&api=${encodeURIComponent(apiBase)}&name=${encodeURIComponent(agent.business_name)}`;
+  const widgetApi = apiBase || window.location.origin;
+  const snippet = `<script src="${window.location.origin}/widget.js" data-agent="${agent.public_key}" data-api="${widgetApi}" async></script>`;
+  const preview = `${window.location.origin}/widget-demo.html?agent=${agent.public_key}&api=${encodeURIComponent(widgetApi)}&name=${encodeURIComponent(agent.business_name)}`;
 
   const patch = async (body) => {
     setBusy(true);

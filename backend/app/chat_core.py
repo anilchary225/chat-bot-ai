@@ -165,6 +165,8 @@ def model_error_message(exc: Exception) -> str:
         status = exc.response.status_code
         if status in (401, 403):
             return "OpenRouter rejected the API key. Check OPENROUTER_API_KEY."
+        if status == 413:
+            return "This AI request is too large. Shorten it or remove some attached context."
         if status == 404:
             return "OpenRouter couldn't find a free model. Try again later."
         if status == 429:

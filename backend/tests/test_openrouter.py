@@ -3,7 +3,7 @@ import json
 import time
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import httpx
 from app import openrouter as router
@@ -23,7 +23,9 @@ class KeyFailoverTests(unittest.IsolatedAsyncioTestCase):
         self.calls = []
         self.settings = SimpleNamespace(openrouter_api_key='first', openrouter_api_key_2='second',
                                         openrouter_api_key_3='third', openrouter_model='openrouter/free',
-                                        openrouter_base_url='https://example.invalid/api/v1')
+                                        openrouter_base_url='https://example.invalid/api/v1',
+                                        bedrock_model_id='', aws_region='ap-southeast-2',
+                                        llm_max_input_chars=160000, llm_max_output_tokens=4000)
         self.settings_patch = patch.object(router, 'settings', self.settings)
         self.settings_patch.start()
         self.client_class = httpx.AsyncClient
@@ -139,6 +141,67 @@ class KeyFailoverTests(unittest.IsolatedAsyncioTestCase):
         until, status = router._cooldowns[router._fingerprint('first')]
         self.assertAlmostEqual(until - time.time(), 120, delta=1)
         self.assertEqual(status, 429)
+
+    async def test_bedrock_completion_preserves_prompt_history_and_token_budget(self):
+        self.settings.bedrock_model_id = 'nova-profile'
+        messages = [
+            {'role': 'system', 'content': 'Instructions'},
+            {'role': 'user', 'content': 'Question'},
+            {'role': 'assistant', 'content': 'Answer'},
+            {'role': 'user', 'content': 'Follow-up'},
+        ]
+        with patch.object(router.bedrock, 'complete', return_value='Nova reply') as complete:
+            self.assertEqual(await router.complete_chat(messages, max_tokens=5000), 'Nova reply')
+        complete.assert_called_once_with('ap-southeast-2', {
+            'modelId': 'nova-profile',
+            'system': [{'text': 'Instructions'}],
+            'messages': [{'role': m['role'], 'content': [{'text': m['content']}]} for m in messages[1:]],
+            'inferenceConfig': {'temperature': 0.3, 'maxTokens': 4000},
+        })
+        self.assertEqual(self.calls, [])
+
+    async def test_bedrock_stream_switches_only_before_output(self):
+        self.settings.bedrock_model_id = 'nova-profile'
+
+        async def failing_stream(region, payload):
+            if self.calls:
+                yield 'partial'
+            raise RuntimeError('Bedrock unavailable')
+
+        with patch.object(router.bedrock, 'stream', failing_stream):
+            self.assertEqual(await self.stream(), 'hello')
+            stream = router.stream_chat([{'role': 'user', 'content': 'Hello'}])
+            self.assertEqual(await anext(stream), 'partial')
+            with self.assertRaisesRegex(RuntimeError, 'Bedrock stream interrupted'):
+                await anext(stream)
+        self.assertEqual(self.calls, ['first'])
+
+    async def test_bedrock_converse_stream_reads_text_and_closes_connection(self):
+        self.settings.bedrock_model_id = 'nova-profile'
+        client = MagicMock()
+        client.__enter__.return_value = client
+        events = MagicMock()
+        events.__iter__.return_value = iter([
+            {'contentBlockDelta': {'delta': {'reasoningContent': {'text': 'internal'}}}},
+            {'contentBlockDelta': {'delta': {'text': 'Nova'}}},
+            {'contentBlockDelta': {'delta': {'text': ' reply'}}},
+            {'messageStop': {'stopReason': 'end_turn'}},
+        ])
+        client.converse_stream.return_value = {'stream': events}
+        with patch.object(router.bedrock, '_client', return_value=client):
+            self.assertEqual(await self.stream(), 'Nova reply')
+        events.close.assert_called_once()
+        client.__exit__.assert_called_once()
+        self.assertEqual(self.calls, [])
+
+    async def test_bedrock_completion_failure_falls_back_and_private_keys_bypass_bedrock(self):
+        self.settings.bedrock_model_id = 'nova-profile'
+        self.handler = lambda r: httpx.Response(200, json={'choices': [{'message': {'content': 'backup'}}]})
+        with patch.object(router.bedrock, 'complete', side_effect=RuntimeError('Bedrock unavailable')) as complete:
+            self.assertEqual(await router.complete_chat([]), 'backup')
+            self.assertEqual(await router.complete_chat([], api_key='owner-private'), 'backup')
+        self.assertEqual(complete.call_count, 1)
+        self.assertEqual(self.calls, ['first', 'owner-private'])
 
 
 if __name__ == '__main__':

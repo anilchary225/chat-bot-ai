@@ -15,7 +15,7 @@ import json
 import logging
 import re
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -25,6 +25,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import openrouter
+from .api_limits import client_ip
+from .rate_limits import hit_limit
 from .auth import current_user
 from .config import settings
 from .db import get_db
@@ -348,29 +350,6 @@ async def admin_user(user: dict = Depends(current_user)) -> dict:
     if not is_admin(user):
         raise HTTPException(status_code=403, detail="Admins only.")
     return user
-
-
-def client_ip(request: Request) -> str:
-    """Visitor IP: X-Real-IP from our nginx, else the first X-Forwarded-For hop (Render), else the socket."""
-    real = request.headers.get("x-real-ip", "").strip()
-    if real:
-        return real
-    forwarded = request.headers.get("x-forwarded-for", "")
-    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "unknown")
-
-
-async def hit_limit(key: str, limit: int, window: int) -> bool:
-    """Fixed-window counter in Mongo. Returns True when the limit is exceeded."""
-    bucket = int(now().timestamp() // window)
-    doc_id = f"{key}:{bucket}"
-    db = get_db()
-    await db.agent_rate.update_one(
-        {"_id": doc_id},
-        {"$inc": {"count": 1}, "$setOnInsert": {"expires_at": now() + timedelta(seconds=window * 2)}},
-        upsert=True,
-    )
-    doc = await db.agent_rate.find_one({"_id": doc_id})
-    return (doc or {}).get("count", 0) > limit
 
 
 async def bump_usage(agent_id, field: str) -> int:
@@ -716,7 +695,7 @@ async def interview(agent_id: str, payload: InterviewMessage, user: dict = Depen
         reply = (await openrouter.complete_chat(interview_messages(agent, await website_excerpt(agent)),
                                                 temperature=0.5, max_tokens=500)).strip()
     except Exception as exc:
-        logger.exception("Interview model call failed")
+        logger.warning("Interview model call failed provider=openrouter error_type=%s", type(exc).__name__)
         raise HTTPException(status_code=502, detail=model_error(exc))
     reply = reply or "Thanks! Anything else customers often ask you about?"
     history = (history + [{"role": "assistant", "content": reply}])[-60:]
@@ -737,7 +716,7 @@ async def generate_profile(agent_id: str, user: dict = Depends(current_user)):
             break
         except Exception as exc:  # broken JSON from a free model: retry once
             last_error = exc
-            logger.warning("Profile extraction failed: %s", exc)
+            logger.warning("Profile extraction failed: %s", type(exc).__name__)
     else:
         raise HTTPException(status_code=502, detail="Couldn't build the profile right now. Try again in a moment.")
     return {"profile": profile}
@@ -855,7 +834,7 @@ async def test_agent(agent_id: str, payload: TestMessage, user: dict = Depends(c
             async for event in agent_reply_stream(agent, payload.message.strip(), payload.history):
                 yield ndjson(event)
         except Exception as exc:
-            logger.exception("Agent test failed")
+            logger.warning("Agent test failed provider=openrouter error_type=%s", type(exc).__name__)
             yield ndjson({"type": "error", "message": model_error(exc)})
 
     return StreamingResponse(stream(), media_type="application/x-ndjson")
@@ -986,7 +965,7 @@ async def widget_chat(public_key: str, payload: VisitorMessage, request: Request
                     await db.agent_conversations.update_one({"_id": conversation["_id"]}, {"$set": {"updated_at": now()}, "$inc": {"messages": 2}})
                 yield ndjson(event)
         except Exception as exc:
-            logger.exception("Widget reply failed")
+            logger.warning("Widget reply failed provider=openrouter error_type=%s", type(exc).__name__)
             yield ndjson({"type": "error", "message": "Sorry, I can't answer right now. Please try again shortly."})
 
     return StreamingResponse(stream(), media_type="application/x-ndjson")

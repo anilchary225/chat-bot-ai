@@ -19,6 +19,7 @@ from . import resume as resume_tool
 from .auth import current_user, router as auth_router
 from .admin import admin_router
 from .agents import owner_router, public_router
+from .api_limits import ApiLimits
 from .agent_extras import background_loop, cron_router, owner_x, public_x
 from .channels import router as channels_router, channel_config
 from .chat_core import (
@@ -115,6 +116,7 @@ class SplitCORS:
         await target(scope, receive, send)
 
 
+app.add_middleware(ApiLimits)
 app.add_middleware(SplitCORS)
 app.include_router(channels_router)
 app.include_router(auth_router)
@@ -306,7 +308,7 @@ async def send_message(chat_id: str, payload: SendMessageRequest, x_chat_key: st
             message_id = await save_reply(db, turn["oid"], "".join(pieces), sources, "web")
             yield json.dumps({"type": "done", "message_id": str(message_id)}) + "\n"
         except Exception as exc:
-            logger.exception("Model request failed")
+            logger.warning("Model request failed provider=openrouter error_type=%s", type(exc).__name__)
             yield json.dumps({"type": "error", "message": model_error_message(exc)}) + "\n"
 
     return StreamingResponse(event_stream(), media_type="application/x-ndjson")
@@ -362,10 +364,11 @@ async def resume_tailor(payload: TailorRequest, user: dict = Depends(current_use
                 raise ValueError("Model returned an empty resume")
             break
         except (httpx.HTTPStatusError, httpx.RequestError) as exc:
-            logger.exception("Resume tailoring request failed")
-            raise HTTPException(status_code=502, detail=openrouter_error_message(exc))
+            logger.warning("Resume tailoring request failed provider=openrouter error_type=%s", type(exc).__name__)
+            status = 413 if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 413 else 502
+            raise HTTPException(status_code=status, detail=openrouter_error_message(exc))
         except Exception as exc:
-            logger.warning("Resume tailoring returned unusable output: %s", exc)
+            logger.warning("Resume tailoring returned unusable output: %s", type(exc).__name__)
             last_error = exc
     else:
         raise HTTPException(status_code=502, detail=openrouter_error_message(last_error))
@@ -408,10 +411,11 @@ async def resume_tailor_general(
                 raise ValueError("Model returned an empty resume")
             break
         except (httpx.HTTPStatusError, httpx.RequestError) as exc:
-            logger.exception("General resume tailoring request failed")
-            raise HTTPException(status_code=502, detail=openrouter_error_message(exc))
+            logger.warning("General resume tailoring request failed provider=openrouter error_type=%s", type(exc).__name__)
+            status = 413 if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 413 else 502
+            raise HTTPException(status_code=status, detail=openrouter_error_message(exc))
         except Exception as exc:
-            logger.warning("General resume tailoring returned unusable output: %s", exc)
+            logger.warning("General resume tailoring returned unusable output: %s", type(exc).__name__)
             last_error = exc
     else:
         raise HTTPException(status_code=502, detail=openrouter_error_message(last_error))

@@ -8,6 +8,7 @@
   GET    /api/admin/agents?q=&status=         every agent with usage
   POST   /api/admin/agents/{id}/status        {disabled}
   GET    /api/admin/emails?status=            platform email log
+  GET    /api/admin/aws-free-tier             AWS credits and expiry
   GET    /api/admin/system                    configuration health, scheduled jobs
   POST   /api/admin/jobs/run                  run due reports and follow-ups now
 """
@@ -19,6 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from .agents import AdminStatus, admin_user, aware, is_admin, now, oid
+from .aws_free_tier import free_tier_status
 from .config import settings
 from .db import get_db
 
@@ -275,6 +277,11 @@ async def emails(status: str | None = Query(None, pattern="^(sent|logged|failed|
 
 
 # ---------------------------------------------------------------- system
+
+@admin_router.get("/aws-free-tier")
+async def aws_free_tier(user: dict = Depends(admin_user)):
+    return await free_tier_status()
+
 
 @admin_router.get("/system")
 async def system(user: dict = Depends(admin_user)):

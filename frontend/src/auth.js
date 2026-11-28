@@ -1,3 +1,5 @@
+import { fetchWithFallback } from "./apiFailover.js";
+
 // Session token for the signed-in user, attached to every request to the API.
 const TOKEN = "zenoxi-token";
 
@@ -22,14 +24,19 @@ export function installAuthFetch(apiBase) {
   if (installed) return;
   installed = true;
   const original = window.fetch.bind(window);
+  const apiOrigin = new URL(apiBase || window.location.origin).origin;
   window.fetch = async (input, init = {}) => {
-    const url = typeof input === "string" ? input : input.url;
-    if (!url.startsWith(apiBase)) return original(input, init);
+    const url = new URL(input instanceof Request ? input.url : input, window.location.origin);
+    if (url.origin !== apiOrigin || !url.pathname.startsWith("/api/")) return original(input, init);
     const token = getToken();
-    const headers = new Headers(init.headers || {});
+    const headers = new Headers(init.headers ?? (input instanceof Request ? input.headers : undefined));
     if (token && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
-    const response = await original(input, { ...init, headers });
-    if (response.status === 401 && token && !url.includes("/api/auth/")) {
+    const options = { ...init, headers };
+    // Existing API calls pass URL strings. Preserve native Request semantics for other callers.
+    const response = !apiBase && !(input instanceof Request)
+      ? await fetchWithFallback(original, url, options)
+      : await original(input, options);
+    if (response.status === 401 && token && !url.pathname.startsWith("/api/auth/")) {
       setToken(null);
       window.dispatchEvent(new Event("zenoxi:signed-out"));
     }

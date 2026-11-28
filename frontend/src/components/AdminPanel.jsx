@@ -35,6 +35,7 @@ const TABS = [
   ["agents", "Agents", Bot],
   ["emails", "Emails", Mail],
   ["system", "System", Server],
+  ["aws-free-tier", "AWS Free Tier", Clock],
 ];
 
 async function call(apiBase, path, options = {}) {
@@ -360,6 +361,100 @@ function EmailsTab({ apiBase, onError }) {
   );
 }
 
+// ---------------------------------------------------------------- AWS Free Tier
+
+const DAY_MS = 86_400_000;
+
+function PlanCountdown({ expiresAt, clock }) {
+  if (!expiresAt) return <strong>—</strong>;
+  let seconds = Math.max(0, Math.ceil((expiresAt - clock) / 1000));
+  if (seconds === 0) return <strong>Ended</strong>;
+  const days = Math.floor(seconds / 86_400);
+  seconds %= 86_400;
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  const format = (value) => String(value).padStart(2, "0");
+  return <strong role="timer">{days}d {format(hours)}:{format(minutes)}:{format(seconds % 60)}</strong>;
+}
+
+function AwsFreeTierTab({ apiBase }) {
+  const [plan, setPlan] = useState(null);
+  const [error, setError] = useState("");
+  const [clock, setClock] = useState(Date.now);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        const data = await call(apiBase, "/api/admin/aws-free-tier", { signal: controller.signal, cache: "no-store" });
+        if (!controller.signal.aborted) {
+          setPlan(data);
+          setError("");
+        }
+      } catch (e) {
+        if (!controller.signal.aborted) setError(e.message);
+      }
+    };
+    load();
+    const refresh = setInterval(load, 5 * 60 * 1000);
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => {
+      controller.abort();
+      clearInterval(refresh);
+      clearInterval(timer);
+    };
+  }, [apiBase]);
+
+  if (!plan && !error) return <Loading />;
+  if (!plan || ["unavailable", "unconfigured"].includes(plan.source)) {
+    return (
+      <section className="ag-panel">
+        <div className="ag-panel-head"><div><h3>AWS Free Tier</h3></div></div>
+        <p className="adm-note">{error || (plan.source === "unavailable"
+          ? "AWS billing is unavailable. Check the EC2 instance role or open AWS Billing."
+          : "AWS billing is not connected. Enable live billing on EC2 or configure a manual snapshot.")}</p>
+      </section>
+    );
+  }
+
+  const expiresAt = plan.expires_at ? Date.parse(plan.expires_at) : null;
+  const expired = plan.plan_status === "EXPIRED" || (expiresAt !== null && clock >= expiresAt);
+  const exhausted = plan.remaining === 0;
+  const isFree = plan.plan_type === "FREE";
+  let warning = "";
+  if (isFree && expired) warning = "The Free plan has ended. Confirm Render + OpenRouter is serving production.";
+  else if (isFree && exhausted) warning = "AWS credits are exhausted. Check AWS Billing and switch production to Render if EC2 is still primary.";
+  else if (isFree && plan.remaining !== null && plan.remaining <= 10) warning = "AWS credits are low. Prepare to switch production to Render.";
+  else if (isFree && expiresAt !== null && expiresAt - clock <= 14 * DAY_MS) warning = "The Free plan ends within 14 days. Verify Render is ready before switching.";
+  const money = (amount) => amount == null ? "—" : new Intl.NumberFormat("en-US", {
+    style: "currency", currency: plan.currency || "USD",
+  }).format(amount);
+  const date = expiresAt === null ? "—" : new Date(expiresAt).toLocaleDateString(undefined, {
+    day: "numeric", month: "short", year: "numeric",
+  });
+  const source = plan.source === "manual" ? "Manual snapshot" : plan.stale || error ? "Last known AWS balance" : "AWS billing";
+  return (
+    <section className="ag-panel">
+      <div className="ag-panel-head">
+        <div><h3>AWS Free Tier</h3><p>{source}{plan.checked_at && ` · refreshed ${ago(plan.checked_at)}`}</p></div>
+      </div>
+      {(warning || error) && <p className="adm-alert" role="status"><AlertTriangle size={16} /> {warning || "The balance could not be refreshed."}</p>}
+      <div className="adm-stats">
+        <Stat icon={BarChart3} label="Estimated credits used" value={money(plan.estimated_used)}
+          sub={plan.estimated_used == null ? "Requires the total credits awarded in AWS settings." : "Account-wide estimate, including eligible EC2 and Bedrock usage."} />
+        <Stat icon={CheckCircle2} label="Credits remaining" value={money(plan.remaining)} tone="mint" />
+        <Stat icon={Clock} label="Scheduled plan end" value={date} tone="amber" />
+        <div className="adm-stat ember adm-countdown">
+          <span className="adm-icon"><Clock size={18} /></span>
+          <PlanCountdown expiresAt={expiresAt} clock={clock} />
+          <em>Until scheduled end</em>
+          <small>The Free plan can end sooner if credits run out.</small>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 // ---------------------------------------------------------------- system
 
 function SystemTab({ apiBase, onError }) {
@@ -446,6 +541,7 @@ export default function AdminPanel({ apiBase, onError }) {
         {tab === "agents" && <AgentsTab {...props} />}
         {tab === "emails" && <EmailsTab {...props} />}
         {tab === "system" && <SystemTab {...props} />}
+        {tab === "aws-free-tier" && <AwsFreeTierTab {...props} />}
       </motion.div>
     </div>
   );

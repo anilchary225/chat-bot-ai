@@ -675,6 +675,7 @@ kbd { padding: 1px 5px; font: 500 10.5px var(--font-mono); color: var(--muted); 
 .adm-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .adm-stat { display: flex; flex-direction: column; gap: 4px; padding: 16px; background: var(--raised); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
 .adm-stat strong { font: 700 28px var(--font-display); }
+.adm-countdown strong { font-size: clamp(18px, 2.2vw, 24px); font-variant-numeric: tabular-nums; }
 .adm-stat em { color: var(--faint); font-size: 12.5px; font-style: normal; }
 .adm-icon { display: grid; width: 34px; height: 34px; place-items: center; color: var(--muted); background: var(--surface-hover); border-radius: 11px; }
 .adm-stat.ember .adm-icon { color: var(--ember); background: color-mix(in srgb, var(--ember) 13%, transparent); }

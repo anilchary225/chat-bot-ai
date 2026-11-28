@@ -172,8 +172,8 @@ async def summarize_conversation(agent: dict, conversation_id) -> str:
                                           "a sales follow-up (interest, budget, timing, questions). No preamble."},
             {"role": "user", "content": transcript}], temperature=0.2, max_tokens=120, api_key=agent_api_key(agent))
         return summary.strip()[:400]
-    except Exception:
-        logger.warning("Lead summary failed", exc_info=True)
+    except Exception as exc:
+        logger.warning("Lead summary failed provider=openrouter error_type=%s", type(exc).__name__)
         return ""
 
 

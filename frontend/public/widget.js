@@ -10,7 +10,10 @@
   if (!mount && window.__zenoxiAgentLoaded) return;
   var KEY = script.getAttribute("data-agent");
   var ORB_URL = new URL("./zenoxi-orb.svg", script.src || "https://zenoxi.vercel.app/widget.js").href;
-  var API = (script.getAttribute("data-api") || "https://chat-bot-ai-ouc2.onrender.com").replace(/\/+$/, "");
+  var scriptOrigin = new URL(script.src || "https://zenoxi.vercel.app/widget.js").origin;
+  var localPreview = /^(localhost|127\.0\.0\.1)$/.test(new URL(scriptOrigin).hostname);
+  var API = (script.getAttribute("data-api") || (localPreview ? "http://127.0.0.1:8000" : scriptOrigin)).replace(/\/+$/, "");
+  var useFallback = API === scriptOrigin && !localPreview;
   if (!KEY) { console.warn("[Zenoxi] Missing data-agent on the widget script."); return; }
   if (!mount) window.__zenoxiAgentLoaded = true;
 
@@ -466,8 +469,44 @@
   (mount ? root : document).addEventListener("keydown", function (e) { if (e.key === "Escape" && open) toggle(); });
 
   // ---------- start ----------
+  async function loadConfig() {
+    var path = "/public/agents/" + encodeURIComponent(KEY) + "/config";
+    if (!useFallback) return fetch(API + "/api" + path);
+    var result;
+    var failure;
+    try {
+      result = await fetch(API + "/api" + path, { signal: AbortSignal.timeout(20000) });
+      if ([502, 503, 504].indexOf(result.status) === -1) return result;
+    } catch (error) {
+      failure = error;
+    }
+
+    var deadline = Date.now() + 90000;
+    while (Date.now() < deadline) {
+      var ready = false;
+      try {
+        // Use the public config itself to wake Render: its CORS policy permits embedded sites.
+        var probe = await fetch(API + "/render-api" + path, {
+          signal: AbortSignal.timeout(Math.max(1, Math.min(15000, deadline - Date.now()))),
+        });
+        ready = probe.headers.get("content-type")?.includes("application/json")
+          && [502, 503, 504].indexOf(probe.status) === -1;
+        if (ready) {
+          await result?.body?.cancel().catch(function () {});
+          return probe;
+        }
+        await probe.body?.cancel().catch(function () {});
+      } catch (error) {
+        // Retry only the public read while Render starts.
+      }
+      await new Promise(function (resolve) { setTimeout(resolve, 2000); });
+    }
+    if (result) return result;
+    throw failure;
+  }
+
   function start() {
-    fetch(API + "/api/public/agents/" + encodeURIComponent(KEY) + "/config")
+    loadConfig()
       .then(function (r) { return r.ok ? r.json() : r.json().then(function (d) { throw new Error(d.detail || r.status); }); })
       .then(function (cfg) {
         if (mount && (!mount.isConnected || script.parentElement !== mount)) return;

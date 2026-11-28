@@ -1,3 +1,7 @@
+from datetime import datetime
+from decimal import Decimal
+
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
@@ -8,6 +12,17 @@ class Settings(BaseSettings):
     openrouter_api_key: str | None = None
     openrouter_api_key_2: str | None = None
     openrouter_api_key_3: str | None = None
+    bedrock_model_id: str = ""
+    aws_region: str | None = None
+    aws_free_tier_live: bool = False
+    aws_free_tier_total_credits_usd: Decimal | None = Field(default=None, gt=0)
+    aws_free_tier_snapshot_remaining_usd: float | None = Field(default=None, ge=0)
+    aws_free_tier_end_at: datetime | None = None
+    api_proxy_secret: str | None = None
+    require_signed_api_proxy: bool = False
+    llm_requests_per_minute: int = Field(default=30, ge=1)
+    llm_max_input_chars: int = Field(default=160000, ge=1)
+    llm_max_output_tokens: int = Field(default=4000, ge=1)
     frontend_origin: str = "http://localhost:5173"
     tavily_api_key: str | None = None
     web_search_max_results: int = 5
