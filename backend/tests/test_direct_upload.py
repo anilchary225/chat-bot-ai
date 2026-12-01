@@ -20,6 +20,7 @@ class DirectUploadTests(unittest.TestCase):
     def test_upload_exception_is_limited_to_expected_lb_peer_and_routes(self):
         with patch.object(api_limits, "settings", SimpleNamespace(allow_direct_uploads=True)):
             self.assertEqual(api_limits.direct_upload_ip(self.request("/api/resume/analyze")), "192.0.2.23")
+            self.assertEqual(api_limits.direct_upload_ip(self.request("/api/resume/roles")), "192.0.2.23")
             self.assertIsNone(api_limits.direct_upload_ip(self.request("/api/resume/analyze", peer="192.0.2.1")))
             self.assertIsNone(api_limits.direct_upload_ip(self.request("/api/resume/analyze", authorized=False)))
             self.assertIsNone(api_limits.direct_upload_ip(self.request("/api/resume/analyze", method="GET")))

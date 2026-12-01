@@ -24,6 +24,7 @@ async def connect_db():
     await database.agent_messages.create_index([("conversation_id", 1), ("created_at", 1)])
     await database.agent_leads.create_index([("agent_id", 1), ("created_at", -1)])
     await database.agent_usage.create_index("day")
+    await database.site_events.create_index([("metric", 1), ("day", 1)])
     await database.agent_rate.create_index("expires_at", expireAfterSeconds=0)
     await database.agent_cache.create_index("expires_at", expireAfterSeconds=0)
     await database.agent_cache.create_index("agent_id")

@@ -34,6 +34,7 @@ import {
 } from "./DrawingIcons";
 import Orb3D from "./Orb3D";
 import LandingAssistant from "./LandingAssistant";
+import { readSiteStats } from "../siteMetrics";
 import ZenoxiWordmark from "./ZenoxiWordmark";
 import Aurora from "./Aurora";
 import ThemeToggle from "./ThemeToggle";
@@ -56,7 +57,9 @@ const NAV_LINKS = [
     { href: "/?app=true", label: "Open AI chat" },
   ] },
   { href: "/whatsapp", label: "WhatsApp · Soon" },
-  { href: "/resume-tools", label: "Resume Tools", summary: "Check your resume match, tailor a draft, and export it as a PDF.", actions: [
+  { href: "/resume-tools", label: "Resume Tools", summary: "Match a resume to a role, build a clean one-page resume, and strengthen project evidence.", actions: [
+    { href: "/guided-resume-builder", label: "Guided Resume Builder" },
+    { href: "/project-coach", label: "Project Coach" },
     { href: "/resume?app=true", label: "Open Resume Tools" },
   ] },
   { href: "/faq", label: "FAQ" },
@@ -68,6 +71,8 @@ const PUBLIC_PAGES = {
   "/instagram": { title: "Instagram AI Chat That Continues in Zenoxi", description: "Chat with Zenoxi on Instagram, then send /web to continue the same conversation in the Zenoxi app.", keywords: "Instagram AI chat, Instagram DM assistant, AI assistant for Instagram messages, continue Instagram chat on web", component: "instagram" },
   "/whatsapp": { title: "WhatsApp Chat for Zenoxi — Coming Soon", description: "WhatsApp chat is planned for Zenoxi and is not available yet.", keywords: "Zenoxi WhatsApp chat, WhatsApp AI assistant coming soon", component: "whatsapp" },
   "/resume-tools": { title: "Resume ATS Match Analysis & Tailoring Tools", description: "Review estimated resume and job-description alignment, tailor a draft using your experience, and export a clean PDF or Word document.", keywords: "resume ATS match checker, AI resume tailoring, resume and job description match, resume PDF export, resume analysis tool", component: "resume" },
+  "/guided-resume-builder": { title: "Guided Resume Builder for ATS-Friendly Resumes", description: "Build a role-focused resume step by step. Add a target job with or without an uploaded resume, review a grounded professional summary, and preview the exact A4 PDF before export.", keywords: "guided resume builder, ATS-friendly resume builder, target job resume, resume builder with job description, professional summary generator, one-page resume PDF", component: "builder" },
+  "/project-coach": { title: "Project Coach: Turn Project Work into Resume Evidence", description: "Describe a project's purpose, what you built or fixed, and its verified outcome. Project Coach helps shape clear resume bullets and suggests a practical demo recruiters can explore.", keywords: "resume project coach, project description for resume, resume project bullets, problem solution impact resume, project portfolio demo ideas", component: "coach" },
   "/faq": { title: "Zenoxi FAQ: AI Chat, Website Agents & Resume Tools", description: "Find answers about Zenoxi AI chat, website agents, Instagram chat continuity, and resume match and tailoring tools.", keywords: "Zenoxi FAQ, AI chat questions, website agent help, resume ATS tool FAQ", component: "faq" },
 };
 
@@ -295,6 +300,22 @@ function Hero({ onSignIn }) {
         <ArrowUp size={22} />
       </motion.div>
     </motion.section>
+  );
+}
+
+function SiteStats() {
+  const [counts, setCounts] = useState(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    readSiteStats(controller.signal).then(setCounts).catch(() => {});
+    return () => controller.abort();
+  }, []);
+  if (!Number.isInteger(counts?.resumes_generated) || !Number.isInteger(counts?.site_visits)) return null;
+  return (
+    <dl className="landing-site-stats" aria-label="Zenoxi usage">
+      <div><dt>Resumes generated</dt><dd>{counts.resumes_generated.toLocaleString()}</dd></div>
+      <div><dt>Site visits</dt><dd>{counts.site_visits.toLocaleString()}</dd></div>
+    </dl>
   );
 }
 
@@ -779,6 +800,8 @@ function Footer() {
             <a href="/instagram">Instagram</a>
             <a href="/whatsapp">WhatsApp · Coming soon</a>
             <a href="/resume-tools">Resume Tools</a>
+            <a href="/guided-resume-builder">Guided Resume Builder</a>
+            <a href="/project-coach">Project Coach</a>
           </div>
           <div className="footer-column">
             <strong>Company</strong>
@@ -813,6 +836,8 @@ function FeatureDirectory() {
     { href: "/ai-chat", kind: "chat", title: "AI chat", text: "Think through questions, search the web, and work with your files." },
     { href: "/website-agent", kind: "agent", title: "Website agent", text: "Help visitors find answers from your website and business knowledge.", preview: "Where’s the product guide?" },
     { href: "/resume-tools", kind: "resume", title: "Resume tools", text: "Review job match, tailor a draft, and create a PDF.", preview: "Resume preview" },
+    { href: "/guided-resume-builder", kind: "resume", title: "Guided resume builder", text: "Add a target role, build each section, and check the true A4 preview before export.", preview: "Target role → reviewed PDF" },
+    { href: "/project-coach", kind: "resume", title: "Project Coach", text: "Turn verified project details into concise bullets about the problem, your work, and the outcome.", preview: "Problem → work → outcome" },
     { href: "/instagram", kind: "instagram", title: "Instagram chat", text: "Continue the same conversation in Zenoxi when you send /web.", preview: "Continue in Zenoxi" },
     { href: "/whatsapp", kind: "whatsapp", title: "WhatsApp chat", text: "Another way to chat with Zenoxi.", upcoming: true },
   ];
@@ -899,9 +924,31 @@ const FEATURE_DETAILS = {
       { icon: Download, title: "Check and export", preview: "PDF or Word", text: "Review the changes, then download a PDF or Word document. Scores are estimates." },
     ],
   },
+  builder: {
+    kicker: "Build it one step at a time",
+    title: "A guided resume shaped around your target role",
+    intro: "Start with an uploaded resume or enter your details yourself. Add a job title or job description at any point, then review and edit every suggested line before export.",
+    cta: "Open the Guided Resume Builder",
+    cards: [
+      { icon: Briefcase, title: "Set a target role", preview: "Role + optional job description", text: "Add the role before or after importing a resume. Suggestions use the resume details and any job description you provide." },
+      { icon: FileText, title: "Build a grounded summary", preview: "Your experience stays the source", text: "Draft a role-aware professional summary from the information in your resume, then review and edit it yourself." },
+      { icon: SearchCheck, title: "Review the real page", preview: "Exact A4 PDF preview", text: "See the generated page at paper proportions before you download the PDF." },
+    ],
+  },
+  coach: {
+    kicker: "Make project work easy to understand",
+    title: "Show the problem, what you did, and the result",
+    intro: "Project Coach helps turn your own project notes into clear resume evidence. Add the purpose, implementation, and outcome you can verify, then review the generated bullets before using them.",
+    cta: "Open Resume Tools",
+    cards: [
+      { icon: SearchCheck, title: "Explain the problem", preview: "Who needed this and why?", text: "Describe the need your project addressed so readers understand its purpose." },
+      { icon: Code2, title: "Describe your work", preview: "What did you build or fix?", text: "Name your contribution and tools only when they reflect work you actually completed." },
+      { icon: Target, title: "Add a real outcome", preview: "Impact you can support", text: "Include measurable results only when you know and can explain the evidence. You can also get suggestions for publishing a project demo." },
+    ],
+  },
 };
 
-function FeatureDetails({ component }) {
+function FeatureDetails({ component, standalone = false }) {
   const details = FEATURE_DETAILS[component];
   if (!details) return null;
   return (
@@ -909,8 +956,9 @@ function FeatureDetails({ component }) {
       <div className="feature-details-inner">
         <div className="feature-details-heading">
           <span className="section-kicker"><Sparkles size={14} /> {details.kicker}</span>
-          <h2 id="feature-details-title">{details.title}</h2>
+          {standalone ? <h1 id="feature-details-title">{details.title}</h1> : <h2 id="feature-details-title">{details.title}</h2>}
           <p>{details.intro}</p>
+          {standalone && details.cta && <a className="btn btn-primary" href="/resume?app=true">{details.cta} <ArrowRight size={16} /></a>}
         </div>
         <div className="feature-details-grid" data-feature={component}>
           {details.cards.map(({ icon: Icon, title, text, href, link, preview }) => {
@@ -974,10 +1022,11 @@ export default function Landing({ onSignIn }) {
           {page.component === "whatsapp" && <WhatsAppSection standalone />}
           {page.component === "resume" && <ResumeSection standalone />}
           {page.component === "faq" && <FAQSection standalone />}
-          <FeatureDetails component={page.component} />
+          <FeatureDetails component={page.component} standalone={page.component === "builder" || page.component === "coach"} />
           <FinalCTA onSignIn={onSignIn} />
         </> : <>
           <Hero onSignIn={onSignIn} />
+          <SiteStats />
           <FeatureDirectory />
           <HowItWorks />
           <FAQSection />

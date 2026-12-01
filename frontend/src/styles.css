@@ -483,6 +483,32 @@ kbd { padding: 1px 5px; font: 500 10.5px var(--font-mono); color: var(--muted); 
 .rt-general-result .rt-note { margin-top: 10px; }
 .rt-note { color: var(--faint) !important; font-size: 12px !important; }
 .rt-arrow { color: var(--faint); }
+.rt-target-role { display: grid; gap: 8px; margin-top: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); }
+.rt-target-role label { font-weight: 600; }
+.rt-target-role label span, .rt-target-role p, .rt-role-options span { color: var(--muted); font-size: 14px; font-weight: 400; }
+.rt-target-role p { margin: 0; }
+.rt-target-role .rt-text { min-height: 44px; }
+.rt-target-role .rt-text:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+.rt-role-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.rt-role-options button { display: grid; gap: 3px; min-height: 44px; padding: 8px 12px; text-align: left; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); }
+.rt-role-options button[aria-pressed="true"] { border-color: var(--ember); }
+.rt-project-demos { margin-top: 16px; }
+.rt-project-demos li p { margin: 2px 0 8px; }
+.rt-project-notes { margin-top: 14px; padding: 0 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); }
+.rt-project-notes summary { min-height: 44px; align-content: center; cursor: pointer; font-weight: 600; }
+.rt-project-notes p, .rt-evidence p { color: var(--muted); font-size: 14px; }
+.rt-project-notes label { display: grid; gap: 6px; margin: 12px 0; font-size: 14px; }
+.rt-project-notes .rt-text { min-height: 44px; }
+.rt-project-notes textarea.rt-text { min-height: 88px; }
+.rt-project-notes input.rt-text { resize: none; }
+.rt-project-notes .rt-text:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+.rt-evidence { margin: 16px 0; }
+.rt-evidence h3 { margin: 0 0 8px; font: 600 16px var(--font-display); }
+.rt-evidence ul { display: grid; gap: 6px; padding: 0; margin: 0; list-style: none; }
+.rt-evidence li { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow-wrap: anywhere; }
+.rt-evidence-heading { display: flex; flex-wrap: wrap; gap: 2px 12px; justify-content: space-between; font-size: 14px; }
+.rt-evidence-heading span { color: var(--muted); }
+.rt-evidence p { margin: 4px 0 0; }
 .rt-download { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .score-ring { position: relative; flex: none; }
 .score-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
@@ -948,3 +974,60 @@ button.adm-alert { cursor: pointer; }
 }
 
 /* ---------- Landing Page ---------- */
+
+/* Guided resume builder */
+.rb-switch, .rb-actions, .rb-steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.rb-switch { margin: 0 0 18px; }
+.rb-switch button[aria-pressed="true"], .rb-steps button[aria-current="step"] {
+  color: var(--text); border-color: var(--ember); background: color-mix(in srgb, var(--ember) 12%, var(--surface));
+}
+.rb-builder { display: grid; gap: 16px; }
+.resume-tool--builder { width: 100%; max-width: none; }
+.rb-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.rb-top { padding: 16px; border: 1px solid var(--line); background: var(--surface); border-radius: 16px; }
+.rb-builder h2, .rb-builder h3, .rb-builder h4 { margin: 0; }
+.rb-top p, .rb-coach p, .rb-editor > p, .rb-option p { margin: 4px 0 8px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.rb-workspace { display: grid; grid-template-columns: minmax(310px, 420px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.rb-editor, .rb-entry, .rb-coach-fields { min-width: 0; margin: 0; }
+.rb-editor { display: grid; gap: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--raised); }
+.rb-target-job, .rb-summary-help { display: grid; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.rb-target-job > p, .rb-summary-help > p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.rb-role-suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rb-role-suggestions > span { width: 100%; color: var(--muted); font-size: 12px; }
+.rb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.rb-field { display: grid; gap: 5px; min-width: 0; font-size: 13px; font-weight: 600; }
+.rb-field .rt-text { min-height: 42px; width: 100%; margin: 0; }
+.rb-field textarea.rt-text { min-height: 76px; resize: vertical; }
+.rb-entry, .rb-section { display: grid; gap: 10px; }
+.rb-entry { padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+.rb-entry legend { padding: 0 5px; color: var(--muted); font-size: 12px; }
+.rb-entry > button, .rb-coach-fields > button { justify-self: start; }
+.rb-coach { padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.rb-coach summary, .rb-suggestions summary { width: fit-content; cursor: pointer; font-size: 13px; font-weight: 600; }
+.rb-coach-fields { display: grid; gap: 9px; padding: 5px 0 0; border: 0; }
+.rb-coach pre { max-height: 210px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.rb-suggestions { display: grid; gap: 10px; margin-top: 12px; }
+.rb-suggestions dl { font-size: 13px; }
+.rb-suggestions dt { font-weight: 600; }
+.rb-suggestions dd { margin: 2px 0 7px; color: var(--muted); overflow-wrap: anywhere; }
+.rb-option { padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+.rb-option ul { margin: 7px 0; padding-left: 18px; list-style: disc; font-size: 13px; line-height: 1.5; }
+.rb-preview { min-width: 0; position: sticky; top: 8px; }
+.rb-preview-head { margin-bottom: 12px; }
+.rb-preview-head p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.rb-preview-head a { text-decoration: none; }
+.rb-pdf-pages { display: grid; gap: 16px; }
+.rb-pdf-pages[hidden] { display: none; }
+.rb-pdf-pages canvas, .rb-paper-empty {
+  display: block; width: 100%; height: auto; background: #fff; color: #4b5563;
+  border-radius: 4px; box-shadow: 0 16px 50px -24px rgba(0,0,0,.48), 0 0 0 1px rgba(0,0,0,.09);
+}
+.rb-paper-empty { display: grid; place-items: center; aspect-ratio: 210 / 297; padding: 20px; text-align: center; }
+.rb-navigation { border-top: 1px solid var(--line); padding-top: 12px; }
+@media (max-width: 1080px) {
+  .rb-workspace { grid-template-columns: 1fr; }
+  .rb-preview { position: static; }
+}
+@media (max-width: 520px) {
+  .rb-grid { grid-template-columns: 1fr; }
+}

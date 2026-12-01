@@ -1,5 +1,5 @@
 const fallbackStatuses = new Set([502, 503, 504]);
-const safeResumeActions = new Set(["analyze", "tailor", "tailor-general", "pdf", "docx"]);
+const safeResumeActions = new Set(["analyze", "roles", "tailor", "tailor-general", "pdf", "docx"]);
 
 function canRetry(path, method) {
   if (method === "GET" || method === "HEAD") {

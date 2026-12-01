@@ -7,6 +7,7 @@ import Landing, { isPublicLandingPath } from "./components/Landing";
 import Orb from "./components/Orb";
 import { API } from "./config";
 import { getToken, installAuthFetch, setToken } from "./auth";
+import { trackSiteVisit } from "./siteMetrics";
 import "./styles.css";
 
 installAuthFetch(API);
@@ -26,6 +27,7 @@ function Root() {
   });
 
   useEffect(() => {
+    trackSiteVisit();
     const token = getToken();
     const publicFeatureRoute = isPublicLandingPath(window.location.pathname);
     const appRequested = requestsApp();

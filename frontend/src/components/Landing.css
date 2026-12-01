@@ -1,6 +1,10 @@
 /* Tailwind component layer for Zenoxi's public product page. */
 .landing-page { @apply relative min-h-screen overflow-x-hidden; --landing-nav-height: 69px; background: var(--page); color: var(--text); }
   .landing-main { @apply relative z-10; }
+  .landing-site-stats { @apply mx-auto grid max-w-lg grid-cols-2 gap-3 px-6; }
+  .landing-site-stats > div { @apply flex flex-col-reverse rounded-xl border px-3 py-4 text-center; border-color: var(--line); background: var(--raised); }
+  .landing-site-stats dt { @apply text-sm; color: var(--muted); }
+  .landing-site-stats dd { @apply m-0 text-2xl font-semibold tabular-nums sm:text-3xl; color: var(--text); }
   .landing-nav { @apply fixed inset-x-0 top-0 z-50 border-b; background: color-mix(in srgb, var(--page) 86%, transparent); border-color: var(--line); backdrop-filter: blur(20px) saturate(1.25); }
   .nav-inner { @apply mx-auto flex max-w-7xl items-center justify-between gap-5 px-6 py-3; min-height: calc(var(--landing-nav-height) - 1px); }
   .nav-brand { @apply flex shrink-0 items-center gap-2.5 no-underline; color: var(--text); }

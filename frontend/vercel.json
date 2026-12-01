@@ -30,6 +30,14 @@
       "destination": "/"
     },
     {
+      "source": "/guided-resume-builder",
+      "destination": "/"
+    },
+    {
+      "source": "/project-coach",
+      "destination": "/"
+    },
+    {
       "source": "/faq",
       "destination": "/"
     },

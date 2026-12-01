@@ -23,6 +23,7 @@ from .agents import AdminStatus, admin_user, aware, is_admin, now, oid
 from .aws_free_tier import free_tier_status
 from .config import settings
 from .db import get_db
+from .site_metrics import daily_site_totals, site_totals
 
 logger = logging.getLogger("zenoxi.admin")
 admin_router = APIRouter(prefix="/api/admin")
@@ -64,6 +65,8 @@ async def overview(user: dict = Depends(admin_user)):
     start_today = now().replace(hour=0, minute=0, second=0, microsecond=0)
     series = {d: {"day": d, "users": 0, "chat_messages": 0, "visitor_messages": 0, "free_answers": 0, "leads": 0}
               for d in days}
+    for day, counts in (await daily_site_totals(days)).items():
+        series[day].update(counts)
 
     async for u in db.users.find({"created_at": {"$gte": since}}, {"created_at": 1}):
         d = iso(u.get("created_at"))
@@ -85,6 +88,7 @@ async def overview(user: dict = Depends(admin_user)):
     free_14 = sum(r["free_answers"] for r in series.values())
     active_today = await db.users.count_documents({"last_login": {"$gte": start_today}})
     return {
+        **await site_totals(),
         "users": await db.users.count_documents({}),
         "users_blocked": await db.users.count_documents({"blocked": True}),
         "users_today": today["users"],

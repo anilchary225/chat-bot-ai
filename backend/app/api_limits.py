@@ -13,11 +13,11 @@ from .config import settings
 from .rate_limits import hit_limit
 
 MODEL_ROUTE = re.compile(
-    r"/api/(?:chats/[^/]+/messages|resume/tailor(?:-general)?|"
+    r"/api/(?:chats/[^/]+/messages|resume/(?:tailor(?:-general)?|builder/import)|"
     r"agents/[^/]+/(?:interview|profile/generate|test)|public/agents/[^/]+/chat)/?"
 )
 DIRECT_UPLOAD_ROUTE = re.compile(
-    r"/api/(?:chats/[0-9a-f]{24}/documents|agents/[0-9a-f]{24}/sources/file|resume/(?:analyze|tailor-general))/?"
+    r"/api/(?:chats/[0-9a-f]{24}/documents|agents/[0-9a-f]{24}/sources/file|resume/(?:analyze|roles|tailor-general|builder/import))/?"
 )
 
 

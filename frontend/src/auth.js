@@ -2,7 +2,7 @@ import { fetchWithFallback } from "./apiFailover.js";
 
 // Session token for the signed-in user, attached to every request to the API.
 const TOKEN = "zenoxi-token";
-const DIRECT_UPLOAD_PATH = /^\/api\/(?:chats\/[0-9a-f]{24}\/documents|agents\/[0-9a-f]{24}\/sources\/file|resume\/(?:analyze|tailor-general))\/?$/;
+const DIRECT_UPLOAD_PATH = /^\/api\/(?:chats\/[0-9a-f]{24}\/documents|agents\/[0-9a-f]{24}\/sources\/file|resume\/(?:analyze|roles|tailor-general|builder\/import))\/?$/;
 const DIRECT_UPLOAD_THRESHOLD = 4 * 1024 * 1024;
 const ec2UploadOrigin = import.meta.env.VITE_EC2_UPLOAD_ORIGIN;
 const renderUploadOrigin = import.meta.env.VITE_RENDER_UPLOAD_ORIGIN || "https://chat-bot-ai-ouc2.onrender.com";

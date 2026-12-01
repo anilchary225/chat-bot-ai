@@ -19,6 +19,7 @@ import {
   FileText,
 } from "./DrawingIcons";
 import Orb from "./Orb";
+import ResumeBuilder from "./ResumeBuilder";
 
 const RESUME_ACCEPT = ".pdf,.docx,.txt,.md";
 const STEPS = ["Reading your resume", "Matching job keywords", "Rewriting bullet points", "Building the ATS template"];
@@ -100,6 +101,37 @@ function Checks({ checks }) {
   );
 }
 
+const evidenceLabels = {
+  covered: "Covered",
+  needs_evidence: "Needs evidence",
+  not_yet: "Not yet shown",
+};
+const evidencePriorities = { required: "Required", preferred: "Preferred", mentioned: "In the posting" };
+
+function RequirementEvidence({ evidence }) {
+  if (!evidence?.length) return null;
+  return (
+    <section className="rt-evidence">
+      <h3>Evidence for job skills</h3>
+      <ul>
+        {evidence.map((item) => (
+          <li key={item.skill}>
+            <div className="rt-evidence-heading">
+              <strong>{item.skill}</strong>
+              <span>{evidencePriorities[item.priority]} · {evidenceLabels[item.status]}</span>
+            </div>
+            <p>{item.excerpt
+              ? <>{item.source} · “{item.excerpt}”</>
+              : item.status === "needs_evidence"
+                ? `${item.matched_option || item.skill} appears in your resume. Add an example of what you did with it.`
+                : "Add an example only if you’ve used this skill."}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function dates(item) {
   const clean = (value = "") => value.replace(/\s*[–—]\s*/g, " - ").trim().replace(/^(present|current|now)$/i, "Present");
   const start = clean(item.start);
@@ -137,32 +169,75 @@ function ResumePaper({ resume, layout }) {
       </header>
       {(() => {
         const blocks = {
-          summary: resume.summary && <section key="summary"><h3>{resume.candidate_type === "experienced" ? "Summary" : resume.summary_title || "Summary"}</h3><p className="rp-just">{resume.summary}</p></section>,
-          experience: resume.experience.length > 0 && <section key="experience"><h3>Experience</h3>{resume.experience.map((job, i) => <div key={i} className="rp-item"><div className="rp-row"><strong>{job.title}</strong><span>{dates(job)}</span></div>{(job.company || job.location) && <div className="rp-row"><span>{job.company}</span><em>{job.location}</em></div>}<ul>{job.bullets.map((b, j) => <li key={j}>{b}</li>)}</ul></div>)}</section>,
+          summary: resume.summary && <section key="summary"><h3>{resume.summary_title || "Summary"}</h3><p className="rp-just">{resume.summary}</p></section>,
+          experience: resume.experience.length > 0 && <section key="experience"><h3>Experience</h3>{resume.experience.map((job, i) => <div key={i} className="rp-item"><div className="rp-row"><strong>{job.title}</strong><span>{dates(job)}</span></div>{(job.company || job.location) && <div className="rp-row"><span>{job.company}</span><em>{job.location}</em></div>}<ul className="rp-just">{job.bullets.map((b, j) => <li key={j}>{b}</li>)}</ul></div>)}</section>,
           skills: resume.skills.length > 0 && <section key="skills"><h3>{resume.candidate_type === "experienced" ? "Technical Skills" : "Skills"}</h3><div className="rp-skills">{resume.skills.map((g, i) => <div key={i}><strong>{g.group}{g.group ? ":" : ""}</strong><span>{g.items.join(", ")}</span></div>)}</div></section>,
-          projects: resume.projects.length > 0 && <section key="projects"><h3>Projects</h3>{resume.projects.map((p, i) => <p key={i} className="rp-item rp-just"><strong>{p.name.replace(/\.$/, "")}.</strong>{" "}{p.tech && <em>Tech: {p.tech}. </em>}{p.description}</p>)}</section>,
+          projects: resume.projects.length > 0 && <section key="projects"><h3>Projects</h3>{resume.projects.map((project, i) => {
+            const bullets = project.bullets ?? (project.description ? [project.description] : []);
+            return (
+              <div key={i} className="rp-item">
+                <p><strong>{project.name.replace(/\.$/, "")}</strong>{project.tech && <em> | {project.tech}</em>}
+                  {/^https?:\/\//i.test(project.live_url) && <> | <a href={project.live_url} target="_blank" rel="noopener noreferrer">{/^https?:\/\/github\.com\//i.test(project.live_url) ? "GitHub" : "Live"}</a></>}
+                </p>
+                {bullets.length > 0 && <ul className="rp-just">{bullets.map((bullet, j) => <li key={j}>{bullet}</li>)}</ul>}
+              </div>
+            );
+          })}</section>,
           education: resume.education.length > 0 && <section key="education"><h3>Education</h3>{resume.education.map((e, i) => <div key={i} className="rp-item"><div className="rp-row"><span><strong>{e.degree}</strong>{e.school && `, ${e.school}`}{e.location && `, ${e.location}`}</span><span>{dates(e)}</span></div>{e.score && <p className="rp-muted">{e.score}</p>}</div>)}</section>,
           activities: resume.activities?.length > 0 && <section key="activities"><h3>Extra-Curricular Activities</h3><ul>{resume.activities.map((a, i) => <li key={i}><strong>{a.title}</strong>{a.detail && ` | ${a.detail}`}</li>)}</ul></section>,
           certificates: resume.certifications.length > 0 && <section key="certificates"><h3>{resume.candidate_type === "experienced" ? "Certificates" : "Certifications"}</h3><ul>{resume.certifications.map((cert, i) => <li key={i}><strong>{cert.name}</strong>{cert.issuer && ` | ${cert.issuer}`}</li>)}</ul></section>,
           personal: resume.personal?.length > 0 && <section key="personal"><h3>Personal</h3>{resume.personal.map((p, i) => <p key={i}><strong>{p.label}:</strong> {p.value}</p>)}</section>,
         };
         const order = resume.candidate_type === "experienced"
-          ? ["summary", "experience", "skills", "projects", "education", "certificates"]
-          : ["summary", "education", "skills", "experience", "projects", "activities", "certificates", "personal"];
+          ? ["summary", "experience", "projects", "skills", "education", "certificates"]
+          : ["summary", "education", "projects", "skills", "experience", "activities", "certificates", "personal"];
         return order.map((key) => blocks[key]);
       })()}
     </motion.article>
   );
 }
 
+function ProjectDemos({ projects }) {
+  const missing = projects.filter((project) => !project.live_url);
+  if (!missing.length) return null;
+  return (
+    <section className="rt-panel rt-project-demos">
+      <h3>Can you publish a project demo?</h3>
+      <ul>
+        {missing.map((project, i) => {
+          const context = `${project.name} ${project.tech} ${project.description || ""}`;
+          let suggestion = "Publish a small demo that shows the problem, your implementation, and an example result.";
+          if (/\b(?:streamlit|react|vue|angular|web app)\b/i.test(context)) {
+            suggestion = "Publish a browser demo with sample data and one workflow a recruiter can try.";
+          } else if (/\b(?:scikit-learn|machine learning|prediction|pytorch|tensorflow)\b/i.test(context)) {
+            suggestion = "Publish a demo with sample inputs, predictions, and the evaluation results you can explain.";
+          }
+          return <li key={i}><strong>{project.name}</strong><p>{suggestion}</p></li>;
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export default function ResumeTool({ api }) {
+  const [view, setView] = useState("tailor");
+  const [builderOpened, setBuilderOpened] = useState(false);
   const [mode, setMode] = useState("file");
   const [file, setFile] = useState(null);
   const [pasted, setPasted] = useState("");
   const [jd, setJd] = useState("");
+  const [targetRole, setTargetRole] = useState("");
+  const [roleSuggestions, setRoleSuggestions] = useState([]);
+  const [roleStatus, setRoleStatus] = useState("");
+  const [projectName, setProjectName] = useState("");
+  const [projectPurpose, setProjectPurpose] = useState("");
+  const [projectWork, setProjectWork] = useState("");
+  const [projectOutcome, setProjectOutcome] = useState("");
+  const [projectLiveUrl, setProjectLiveUrl] = useState("");
   const [candidateType, setCandidateType] = useState("fresher");
   const [stage, setStage] = useState("input"); // input | analyzing | analyzed | tailoring | done
   const [analysis, setAnalysis] = useState(null);
+  const [analyzedInputs, setAnalyzedInputs] = useState(null);
   const [resumeText, setResumeText] = useState("");
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
@@ -187,8 +262,44 @@ export default function ResumeTool({ api }) {
   }, [stage]);
 
   const hasResume = mode === "file" ? !!file : pasted.trim().length >= 50;
+  const projectNotes = [["Purpose", projectPurpose], ["Implementation", projectWork], ["Outcome", projectOutcome]]
+    .filter(([, value]) => value.trim()).map(([label, value]) => `- ${label}: ${value.trim()}`).join("\n");
+  const projectComplete = projectName.trim()
+    ? Boolean(projectWork.trim())
+    : !projectNotes && !projectLiveUrl.trim();
   const canAnalyze = hasResume && jd.trim().length >= 30 && stage !== "analyzing" && stage !== "tailoring";
-  const canTailorGeneral = hasResume && stage !== "analyzing" && stage !== "tailoring";
+  const canTailorGeneral = hasResume && projectComplete && stage !== "analyzing" && stage !== "tailoring";
+  const resumeInput = mode === "file" ? file : pasted.trim();
+  const analysisIsCurrent = analyzedInputs?.resumeInput === resumeInput
+    && analyzedInputs?.jd === jd.trim() && analyzedInputs?.projectNotes === projectNotes.trim();
+
+  useEffect(() => {
+    setRoleSuggestions([]);
+    setRoleStatus("");
+    if (!hasResume) return;
+    const controller = new AbortController();
+    setRoleStatus("loading");
+    const timer = setTimeout(async () => {
+      try {
+        const form = new FormData();
+        form.append(mode === "file" ? "file" : "resume_text", resumeInput);
+        const response = await fetch(`${api}/api/resume/roles`, {
+          method: "POST", body: form, signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Suggestions unavailable.");
+        const data = await response.json();
+        if (controller.signal.aborted) return;
+        setRoleSuggestions(data.roles || []);
+        setRoleStatus(data.roles?.length ? "" : "empty");
+      } catch {
+        if (!controller.signal.aborted) setRoleStatus("error");
+      }
+    }, mode === "paste" ? 550 : 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [api, hasResume, mode, resumeInput]);
 
   const pickFile = (f) => {
     if (!f) return;
@@ -204,15 +315,19 @@ export default function ResumeTool({ api }) {
     setStage("analyzing");
     setError("");
     setResult(null);
+    setAnalysis(null);
+    const inputs = { resumeInput, jd: jd.trim(), projectNotes: projectNotes.trim() };
     try {
       const form = new FormData();
-      form.append("job_description", jd.trim());
+      form.append("job_description", inputs.jd);
+      form.append("project_notes", inputs.projectNotes);
       if (mode === "file") form.append("file", file);
       else form.append("resume_text", pasted.trim());
       const res = await fetch(`${api}/api/resume/analyze`, { method: "POST", body: form });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Couldn't analyze this resume.");
       setAnalysis(data.analysis);
+      setAnalyzedInputs(inputs);
       setResumeText(data.resume_text);
       setStage("analyzed");
     } catch (err) {
@@ -222,13 +337,23 @@ export default function ResumeTool({ api }) {
   };
 
   const runTailor = async () => {
+    if (!analysisIsCurrent || !projectComplete) return;
     setStage("tailoring");
     setError("");
     try {
       const res = await fetch(`${api}/api/resume/tailor`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ resume_text: resumeText, job_description: jd.trim(), candidate_type: candidateType })
+        body: JSON.stringify({
+          resume_text: resumeText,
+          job_description: analyzedInputs.jd,
+          candidate_type: candidateType,
+          project_name: projectName.trim(),
+          project_notes: analyzedInputs.projectNotes,
+          project_live_url: projectLiveUrl.trim(),
+          target_role: targetRole.trim(),
+          generation_id: globalThis.crypto?.randomUUID?.(),
+        })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Couldn't generate the resume.");
@@ -249,6 +374,12 @@ export default function ResumeTool({ api }) {
     try {
       const form = new FormData();
       form.append("candidate_type", candidateType);
+      form.append("target_role", targetRole.trim());
+      form.append("project_name", projectName.trim());
+      form.append("project_notes", projectNotes.trim());
+      form.append("project_live_url", projectLiveUrl.trim());
+      const generationId = globalThis.crypto?.randomUUID?.();
+      if (generationId) form.append("generation_id", generationId);
       if (mode === "file") form.append("file", file);
       else form.append("resume_text", pasted.trim());
       const res = await fetch(`${api}/api/resume/tailor-general`, { method: "POST", body: form });
@@ -295,16 +426,41 @@ export default function ResumeTool({ api }) {
 
   const reset = () => {
     setStage("input"); setAnalysis(null); setResult(null); setError(""); setFile(null); setPasted(""); setJd("");
+    setAnalyzedInputs(null); setResumeText(""); setTargetRole(""); setProjectName("");
+    setProjectPurpose(""); setProjectWork(""); setProjectOutcome(""); setProjectLiveUrl("");
+  };
+
+  const openDraftForTailoring = (text, job, role, profile) => {
+    reset();
+    setMode("paste");
+    setPasted(text);
+    setJd(job);
+    setTargetRole(role);
+    setCandidateType(profile);
+    setView("tailor");
   };
 
   return (
-    <div className="resume-tool">
+    <div className={`resume-tool${view === "builder" ? " resume-tool--builder" : ""}`}>
       <motion.div className="rt-hero" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
         <span className="rt-badge"><Target size={14} /> Resume ATS Match</span>
         <h1>Tailor your resume to <span className="rt-grad">any job</span></h1>
         <p>Tailor your resume to a specific job description or create a general ATS-friendly draft without one. Zenoxi keeps your experience grounded in the resume you provide.</p>
       </motion.div>
 
+      <div className="rb-switch" role="group" aria-label="Resume tools">
+        <button type="button" className="rt-ghost" aria-pressed={view === "tailor"} onClick={() => setView("tailor")}>
+          ATS Match and Tailoring
+        </button>
+        <button type="button" className="rt-ghost" aria-pressed={view === "builder"} onClick={() => {
+          setBuilderOpened(true);
+          setView("builder");
+        }}>Guided Resume Builder</button>
+      </div>
+      {builderOpened && <div hidden={view !== "builder"}>
+        <ResumeBuilder api={api} active={view === "builder"} onTailor={openDraftForTailoring} />
+      </div>}
+      <div hidden={view !== "tailor"}>
       <div className="rt-candidate-type" role="group" aria-label="Resume format">
         <span>Choose your profile</span>
         <div className="rt-candidate-options">
@@ -312,7 +468,7 @@ export default function ResumeTool({ api }) {
             <button key={value} type="button" aria-pressed={candidateType === value} className={candidateType === value ? 'selected' : ''} onClick={() => setCandidateType(value)}>{label}</button>
           ))}
         </div>
-        <small>{candidateType === 'fresher' ? 'Keeps the current fresher resume layout.' : 'Summary → Experience → Technical Skills → Projects → Education → Certificates.'}</small>
+        <small>{candidateType === 'fresher' ? 'Education → Projects → Skills → Experience.' : 'Experience → Projects → Technical Skills → Education.'}</small>
       </div>
 
       <div className="rt-inputs">
@@ -371,6 +527,57 @@ export default function ResumeTool({ api }) {
         </motion.div>
       </div>
 
+      <div className="rt-target-role">
+        <label htmlFor="resume-target-role">Target job role <span>(optional)</span></label>
+        <input id="resume-target-role" className="rt-text" maxLength={100} value={targetRole}
+          onChange={(event) => setTargetRole(event.target.value)} placeholder="e.g. Full Stack Developer" />
+        <p role="status">
+          {roleStatus === "loading" ? "Finding roles from your resume…"
+            : roleStatus === "empty" ? "No clear role suggestions yet. You can enter your own target."
+            : roleStatus === "error" ? "Role suggestions are unavailable. You can still enter a target role."
+            : roleSuggestions.length > 0 ? "Suggested roles based on skills in your resume"
+            : "The selected role appears in your professional summary."}
+        </p>
+        {roleSuggestions.length > 0 && (
+          <div className="rt-role-options" role="group" aria-label="Suggested roles">
+            {roleSuggestions.map(({ title, signals }) => (
+              <button key={title} type="button" aria-pressed={targetRole === title} onClick={() => setTargetRole(title)}>
+                <strong>{title}</strong><span>{signals.join(" · ")}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <details className="rt-project-notes">
+        <summary>Add project details (optional)</summary>
+        <p>Include only work you personally did. Your notes will appear in the tailored resume.</p>
+        <label>
+          <span>Project name</span>
+          <input className="rt-text" value={projectName} maxLength={100} onChange={(e) => setProjectName(e.target.value)} />
+        </label>
+        <label>
+          <span>Problem and purpose</span>
+          <textarea className="rt-text" value={projectPurpose} maxLength={140}
+            onChange={(e) => setProjectPurpose(e.target.value)} placeholder="Who needed this, and what problem did it solve?" />
+        </label>
+        <label>
+          <span>What you built, configured, or tested</span>
+          <textarea className="rt-text" value={projectWork} maxLength={250} onChange={(e) => setProjectWork(e.target.value)} />
+        </label>
+        <label>
+          <span>Outcome or impact</span>
+          <textarea className="rt-text" value={projectOutcome} maxLength={140}
+            onChange={(e) => setProjectOutcome(e.target.value)} placeholder="What worked, changed, or did you measure?" />
+        </label>
+        <label>
+          <span>Live demo URL (optional)</span>
+          <input className="rt-text" type="url" value={projectLiveUrl} maxLength={500}
+            onChange={(e) => setProjectLiveUrl(e.target.value)} placeholder="https://…" />
+        </label>
+        {!projectComplete && <p>Add the project name and what you personally did to include these details.</p>}
+      </details>
+
       <AnimatePresence>
         {error && (
           <motion.p className="rt-error" role="alert" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
@@ -398,13 +605,14 @@ export default function ResumeTool({ api }) {
         {analysis && stage !== "done" && (
           <motion.section key="analysis" className="rt-results" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
             <div className="rt-score-row">
-              <ScoreRing value={analysis.score} label="match" />
+              <ScoreRing value={analysis.score} label="estimate" />
               <div className="rt-score-text">
-                <h2>{analysis.score >= 75 ? "Strong match" : analysis.score >= 50 ? "Decent match, room to improve" : "Low match for this job"}</h2>
+                <h2>Keyword and format estimate</h2>
                 <p>Keywords {analysis.keyword_score}% · Format {analysis.format_score}%</p>
-                <p className="rt-note">An estimate based on keyword coverage and common ATS formatting rules. Every company's ATS scores a little differently.</p>
+                <p className="rt-note">A skills mention can raise keyword overlap. Review the evidence for required skills below.</p>
               </div>
             </div>
+            <RequirementEvidence evidence={analysis.evidence} />
             <KeywordList title="Matched keywords" items={analysis.matched} kind="hit" />
             <KeywordList title="Missing keywords" items={analysis.missing} kind="miss" />
             <Checks checks={analysis.checks} />
@@ -422,9 +630,13 @@ export default function ResumeTool({ api }) {
                 </div>
               </motion.div>
             ) : (
-              <motion.button type="button" className="rt-primary rt-big" onClick={runTailor} whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }}>
-                <Sparkles size={18} /> Generate tailored ATS resume <ArrowRight size={17} />
-              </motion.button>
+              <>
+                {!analysisIsCurrent && <p>Re-analyze to include your latest edits.</p>}
+                {!projectComplete && <p>Enter both a project name and project notes to include the project.</p>}
+                <motion.button type="button" className="rt-primary rt-big" onClick={runTailor} disabled={!analysisIsCurrent || !projectComplete} whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }}>
+                  <Sparkles size={18} /> Generate tailored ATS resume <ArrowRight size={17} />
+                </motion.button>
+              </>
             )}
           </motion.section>
         )}
@@ -468,6 +680,7 @@ export default function ResumeTool({ api }) {
               </div>
             </div>}
 
+            <RequirementEvidence evidence={result.after?.evidence} />
             <div className="rt-two">
               {result.resume.changes.length > 0 && (
                 <div className="rt-panel">
@@ -489,9 +702,11 @@ export default function ResumeTool({ api }) {
             </div>
 
             <ResumePaper resume={result.resume} layout={result.layout} />
+            <ProjectDemos projects={result.resume.projects} />
           </motion.section>
         )}
       </AnimatePresence>
+      </div>
     </div>
   );
 }

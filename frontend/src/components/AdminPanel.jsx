@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Ban,
   BarChart3,
+  Briefcase,
   CheckCircle2,
   Clock,
   Inbox,
@@ -86,6 +87,8 @@ const METRICS = [
   ["chat_messages", "Chat messages"],
   ["users", "New users"],
   ["leads", "Leads"],
+  ["site_visits", "Site visits"],
+  ["resumes_generated", "Resumes generated"],
 ];
 
 function Overview({ apiBase, onError, goTo }) {
@@ -94,6 +97,7 @@ function Overview({ apiBase, onError, goTo }) {
   const load = useCallback(() => call(apiBase, "/api/admin/overview").then(setO).catch((e) => onError(e.message)), [apiBase, onError]);
   useEffect(() => { load(); }, [load]);
   if (!o) return <Loading />;
+  const availableMetrics = METRICS.filter(([key]) => Number.isInteger(o.series[0]?.[key]));
   const max = Math.max(1, ...o.series.map((d) => d[metric]));
   const total = o.series.reduce((n, d) => n + d[metric], 0);
   return (
@@ -106,6 +110,12 @@ function Overview({ apiBase, onError, goTo }) {
         <Stat icon={BarChart3} label="Visitor messages today" value={o.messages_today} sub={`limit ${o.daily_message_limit} per agent`} delay={0.16} />
         <Stat icon={Sparkles} label="Answered free (14 days)" value={`${o.saved_percent_14d}%`} sub={`${o.free_answers_today} free today, no AI tokens`} tone="mint" delay={0.2} />
       </div>
+      {Number.isInteger(o.site_visits) && Number.isInteger(o.resumes_generated) && (
+        <div className="adm-stats">
+          <Stat icon={BarChart3} label="Site visits" value={o.site_visits.toLocaleString()} sub="All recorded browser sessions" />
+          <Stat icon={Briefcase} label="Resumes generated" value={o.resumes_generated.toLocaleString()} />
+        </div>
+      )}
       {o.emails_failed_today > 0 && (
         <button type="button" className="adm-alert" onClick={() => goTo("emails")}>
           <MailWarning size={16} /> {o.emails_failed_today} email{o.emails_failed_today === 1 ? "" : "s"} failed today. Open the email log →
@@ -116,7 +126,7 @@ function Overview({ apiBase, onError, goTo }) {
         <div className="ag-panel-head">
           <div><h3>Last 14 days</h3><p>{total} {METRICS.find(([k]) => k === metric)[1].toLowerCase()} in total · busiest day {max === 1 && total === 0 ? 0 : max}.</p></div>
           <div className="ld-chips">
-            {METRICS.map(([k, l]) => <button key={k} type="button" className={metric === k ? "on" : ""} onClick={() => setMetric(k)}>{l}</button>)}
+            {availableMetrics.map(([k, l]) => <button key={k} type="button" className={metric === k ? "on" : ""} onClick={() => setMetric(k)}>{l}</button>)}
           </div>
         </div>
         <div className="an-chart" role="img" aria-label={`${METRICS.find(([k]) => k === metric)[1]} per day`}>
