@@ -1,20 +1,34 @@
 /* Tailwind component layer for Zenoxi's public product page. */
 .landing-page { @apply relative min-h-screen overflow-x-hidden; --landing-nav-height: 69px; background: var(--page); color: var(--text); }
   .landing-main { @apply relative z-10; }
-  .landing-site-stats { @apply mx-auto grid max-w-lg grid-cols-2 gap-3 px-6; }
-  .landing-site-stats > div { @apply flex flex-col-reverse rounded-xl border px-3 py-4 text-center; border-color: var(--line); background: var(--raised); }
-  .landing-site-stats dt { @apply text-sm; color: var(--muted); }
-  .landing-site-stats dd { @apply m-0 text-2xl font-semibold tabular-nums sm:text-3xl; color: var(--text); }
+  .landing-site-stats { @apply mx-auto grid max-w-6xl grid-cols-2 gap-3 px-6 sm:gap-4 lg:grid-cols-4; margin-bottom: 2.25rem; }
+  .landing-stat-card { @apply min-h-28 rounded-2xl border p-4 sm:p-5; border-color: color-mix(in srgb, var(--line) 82%, transparent); background: color-mix(in srgb, var(--raised) 90%, transparent); box-shadow: 0 12px 32px color-mix(in srgb, var(--text) 5%, transparent); backdrop-filter: blur(12px); }
+  .landing-stat-card dt { @apply flex items-center gap-2 text-xs font-medium sm:text-sm; color: var(--muted); }
+  .landing-stat-icon { @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .landing-stat-card dd { @apply mt-3 mb-0 text-2xl font-semibold leading-none tracking-tight tabular-nums sm:text-3xl; color: var(--text); }
+  .rolling-number { @apply inline-flex; }
+  .rolling-digit-window { @apply inline-block overflow-hidden align-bottom; height: 1em; }
+  .rolling-digit-strip { @apply flex flex-col; transition: transform 950ms cubic-bezier(.18,.72,.22,1); }
+  .rolling-digit-strip > span { @apply block; height: 1em; line-height: 1em; }
+  @media (prefers-reduced-motion: reduce) {
+    .rolling-digit-strip { transition: none; }
+  }
+  @media (max-width: 380px) {
+    .landing-site-stats { @apply gap-2 px-4; }
+    .landing-stat-card { @apply min-h-24 p-3; }
+    .landing-stat-card dt { @apply gap-1.5 text-xs; }
+    .landing-stat-icon { @apply h-7 w-7; }
+  }
   .landing-nav { @apply fixed inset-x-0 top-0 z-50 border-b; background: color-mix(in srgb, var(--page) 86%, transparent); border-color: var(--line); backdrop-filter: blur(20px) saturate(1.25); }
   .nav-inner { @apply mx-auto flex max-w-7xl items-center justify-between gap-5 px-6 py-3; min-height: calc(var(--landing-nav-height) - 1px); }
   .nav-brand { @apply flex shrink-0 items-center gap-2.5 no-underline; color: var(--text); }
   .nav-title { @apply text-[1.8rem] font-bold leading-none tracking-tight sm:text-[2rem]; font-family: var(--font-display); }
-  .nav-links { @apply hidden items-center gap-5 2xl:gap-7; }
+  .nav-links { @apply hidden items-center gap-8 2xl:gap-10; }
   .nav-link { @apply text-sm font-medium whitespace-nowrap no-underline transition-colors; color: var(--muted); }
   .nav-link:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--text); }
   .nav-link:focus-visible { @apply rounded outline outline-2 outline-offset-4; outline-color: var(--accent); }
   .nav-menu-item { @apply -my-3 py-3; }
-  .nav-disclosure { @apply inline-flex min-h-11 items-center gap-1.5 border-0 bg-transparent p-0; }
+  .nav-disclosure { @apply inline-flex min-h-11 items-center gap-1.5 border-0 bg-transparent p-0; cursor: pointer; }
   .nav-disclosure-chevron {
     @apply inline-block h-1.5 w-1.5 shrink-0 border-b border-r;
     border-color: currentColor;
@@ -30,16 +44,19 @@
     clip-path: inset(0 0 100%);
   }
   .nav-drop[data-open="true"] { @apply visible pointer-events-auto opacity-100; clip-path: inset(0 -32px -48px); }
-  .nav-drop-inner { @apply mx-auto flex max-w-7xl items-center justify-between gap-8 px-6 py-7; }
-  .nav-drop-copy strong { @apply text-xl font-semibold tracking-tight; color: var(--text); font-family: var(--font-display); }
-  .nav-drop-copy p { @apply mt-1 max-w-md text-sm leading-6; color: var(--muted); }
-  .nav-drop-actions { @apply flex shrink-0 flex-wrap items-center justify-end gap-2; }
-  .nav-drop-actions a { @apply whitespace-nowrap; }
+  .nav-drop-inner { @apply mx-auto grid max-w-7xl grid-cols-2 gap-x-10 gap-y-1 px-6 py-5; }
+  .nav-feature-link { @apply flex min-h-14 items-center justify-between gap-4 rounded-xl px-4 py-2 no-underline; color: var(--text); }
+  .nav-feature-link:hover, .nav-feature-link:focus-visible { background: var(--surface-hover); }
+  .nav-feature-link:focus-visible { @apply outline outline-2 outline-offset-1; outline-color: var(--accent); }
+  .nav-feature-link > span { @apply flex min-w-0 flex-col gap-0.5; }
+  .nav-feature-link strong { @apply text-sm font-semibold; }
+  .nav-feature-link small { @apply text-xs leading-5; color: var(--muted); }
+  .nav-feature-link > svg { @apply shrink-0; color: var(--muted); }
   @media (prefers-reduced-motion: no-preference) {
     .nav-drop { transition: clip-path .22s ease, opacity .16s ease, visibility 0s linear .22s; }
     .nav-drop[data-open="true"] { transition-delay: 0s; }
-    .nav-drop-inner { transform: translateY(-9px); transition: transform .24s ease; }
-    .nav-drop[data-open="true"] .nav-drop-inner { transform: translateY(0); }
+    .nav-feature-link { opacity: 0; transform: translateY(-8px); transition: opacity .2s ease, transform .24s ease; transition-delay: 0s; }
+    .nav-drop[data-open="true"] .nav-feature-link { opacity: 1; transform: translateY(0); transition-delay: calc(var(--nav-item-index) * 28ms); }
     .nav-disclosure-chevron { transition: transform .18s ease; }
   }
   .nav-actions { @apply flex items-center gap-2; }
@@ -250,6 +267,9 @@ a.feature-detail-card:focus-visible {
 .directory-resume { --directory-tint: #c49142; }
 .directory-instagram { --directory-tint: #bf648f; }
 .directory-whatsapp { --directory-tint: #459a71; }
+@media (min-width: 1024px) {
+  .feature-directory-item.directory-whatsapp { grid-column: span 2; }
+}
 .directory-top { @apply flex items-center justify-between; }
 .directory-icon { @apply grid h-9 w-9 shrink-0 place-items-center rounded-xl border; background: color-mix(in srgb, var(--directory-tint) 14%, transparent); border-color: color-mix(in srgb, var(--directory-tint) 23%, transparent); color: inherit; }
 .directory-arrow { @apply shrink-0 transition-transform motion-reduce:transition-none; opacity: .72; transform: rotate(-35deg); }
@@ -503,6 +523,7 @@ a.feature-detail-card:focus-visible {
   .nav-mobile-menu { @apply flex max-h-[70vh] flex-col gap-1 overflow-y-auto border-t px-5 py-3; background: var(--page); border-color: var(--line); }
   .nav-mobile-menu a { @apply flex min-h-11 items-center rounded-lg px-3 text-sm no-underline; color: var(--text); }
   .nav-mobile-menu a:hover { background: var(--surface-hover); }
+  .nav-mobile-features-label { @apply px-3 pt-3 text-xs font-semibold uppercase tracking-[.12em]; color: var(--muted); }
   .nav-mobile-menu .btn { @apply mt-2; }
 }
 

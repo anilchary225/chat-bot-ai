@@ -145,7 +145,14 @@ async def site_visit(payload: SiteVisit, request: Request):
 
 @app.get("/api/site-stats")
 async def site_stats():
-    return await site_totals()
+    db = get_db()
+    totals = await site_totals()
+    totals.update({
+        # Keep public dashboard totals identical to the admin overview's exact counts.
+        "chats": await db.chats.count_documents({}),
+        "website_agents": await db.agents.count_documents({}),
+    })
+    return totals
 
 
 @app.get("/api/health")

@@ -28,6 +28,7 @@ import {
   Bot,
   Instagram,
   MessageSquare,
+  Users,
   MessageCircle,
   FileText,
   Paperclip,
@@ -44,25 +45,15 @@ import "./Landing.css";
 
 installAuthFetch(API);
 
-const NAV_LINKS = [
-  { href: "/#features", label: "Features" },
-  { href: "/ai-chat", label: "AI Chat", summary: "Ask questions, search the web, or work with your files.", actions: [
-    { href: "/?app=true", label: "Open AI chat" },
-  ] },
-  { href: "/website-agent", label: "Website Agent", summary: "Build an assistant that answers questions from your website content.", actions: [
-    { href: "/agents?app=true", label: "Open Agent Studio" },
-  ] },
-  { href: "/instagram", label: "Instagram", summary: "Start in Instagram DMs and send /web to continue in Zenoxi.", actions: [
-    { href: "https://ig.me/m/zenoxi.ai", label: "Message on Instagram" },
-    { href: "/?app=true", label: "Open AI chat" },
-  ] },
-  { href: "/whatsapp", label: "WhatsApp · Soon" },
-  { href: "/resume-tools", label: "Resume Tools", summary: "Match a resume to a role, build a clean one-page resume, and strengthen project evidence.", actions: [
-    { href: "/guided-resume-builder", label: "Guided Resume Builder" },
-    { href: "/project-coach", label: "Project Coach" },
-    { href: "/resume?app=true", label: "Open Resume Tools" },
-  ] },
-  { href: "/faq", label: "FAQ" },
+const FEATURE_LINKS = [
+  { href: "/ai-chat", label: "AI Chat", description: "Ask questions, search the web, and work with files." },
+  { href: "/website-agent", label: "Website Agent", description: "Answer visitor questions from your site content." },
+  { href: "/instagram", label: "Instagram", description: "Continue Instagram conversations in Zenoxi." },
+  { href: "/whatsapp", label: "WhatsApp · Soon", description: "WhatsApp chat is coming soon." },
+  { href: "/resume-tools", label: "Resume Tools", description: "Check job match, tailor a draft, and export a resume." },
+  { href: "/guided-resume-builder", label: "Guided Resume Builder", description: "Build and review a role-focused resume." },
+  { href: "/project-coach", label: "Project Coach", description: "Shape verified project work into clear evidence." },
+  { href: "/faq", label: "FAQ", description: "Get answers about Zenoxi features." },
 ];
 
 const PUBLIC_PAGES = {
@@ -81,7 +72,7 @@ export function isPublicLandingPath(pathname) {
 }
 
 function DesktopNav() {
-  const [active, setActive] = useState(null);
+  const [featuresOpen, setFeaturesOpen] = useState(false);
   const navigation = useRef(null);
   const closeTimer = useRef(null);
   const id = useId();
@@ -89,9 +80,9 @@ function DesktopNav() {
   useEffect(() => () => window.clearTimeout(closeTimer.current), []);
 
   useEffect(() => {
-    if (!active) return;
+    if (!featuresOpen) return;
     function closeOutside(event) {
-      if (!navigation.current?.contains(event.target)) setActive(null);
+      if (!navigation.current?.contains(event.target)) setFeaturesOpen(false);
     }
     function onEscape(event) {
       if (event.key !== "Escape") return;
@@ -99,7 +90,7 @@ function DesktopNav() {
       if (nav?.contains(document.activeElement)) {
         nav.querySelector('[aria-expanded="true"]')?.focus();
       }
-      setActive(null);
+      setFeaturesOpen(false);
     }
     document.addEventListener("pointerdown", closeOutside);
     document.addEventListener("keydown", onEscape);
@@ -107,65 +98,64 @@ function DesktopNav() {
       document.removeEventListener("pointerdown", closeOutside);
       document.removeEventListener("keydown", onEscape);
     };
-  }, [active]);
+  }, [featuresOpen]);
 
   return (
     <nav ref={navigation} className="nav-links" aria-label="Main navigation">
-      {NAV_LINKS.map(({ href, label, summary, actions }, index) => {
-        if (!actions) return <a key={href} href={href} className="nav-link" onPointerEnter={() => setActive(null)} onClick={() => setActive(null)}>{label}</a>;
-        const isOpen = active === href;
-        const panelId = `${id}-${index}`;
-        return (
-          <div
-            className="nav-menu-item"
-            key={href}
-            onPointerEnter={(event) => {
-              if (event.pointerType !== "mouse") return;
-              window.clearTimeout(closeTimer.current);
-              setActive(href);
-            }}
-            onPointerLeave={(event) => {
-              if (event.pointerType === "mouse" && !event.currentTarget.querySelector(":focus-visible")) {
-                closeTimer.current = window.setTimeout(() => {
-                  setActive((current) => current === href ? null : current);
-                }, 120);
-              }
-            }}
-            onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget)) setActive((current) => current === href ? null : current);
-            }}
-          >
-            <a
-              className="nav-link nav-disclosure"
-              href={href}
-              aria-expanded={isOpen}
-              aria-controls={panelId}
-              onFocus={(event) => {
-                if (event.currentTarget.matches(":focus-visible")) setActive(href);
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== "ArrowDown") return;
-                event.preventDefault();
-                setActive(href);
-              }}
-            >
-              {label}<span className="nav-disclosure-chevron" aria-hidden="true" />
-            </a>
-            <div id={panelId} className="nav-drop" data-open={isOpen} aria-hidden={!isOpen}>
-              <div className="nav-drop-inner">
-                <div className="nav-drop-copy"><strong>{label}</strong><p>{summary}</p></div>
-                <div className="nav-drop-actions">
-                  {actions.map((action, actionIndex) => (
-                    <a key={action.href} href={action.href} tabIndex={isOpen ? undefined : -1} className={`btn ${actionIndex === 0 ? "btn-primary" : "btn-ghost"}`} onClick={() => setActive(null)}>
-                      {action.label}<ArrowRight size={15} aria-hidden="true" />
-                    </a>
-                  ))}
-                </div>
-              </div>
-            </div>
+      <a href="/" className="nav-link" onPointerEnter={() => setFeaturesOpen(false)}>Home</a>
+      <div
+        className="nav-menu-item"
+        onPointerEnter={(event) => {
+          if (event.pointerType !== "mouse") return;
+          window.clearTimeout(closeTimer.current);
+          setFeaturesOpen(true);
+        }}
+        onPointerLeave={(event) => {
+          if (event.pointerType === "mouse" && !event.currentTarget.querySelector(":focus-visible")) {
+            closeTimer.current = window.setTimeout(() => setFeaturesOpen(false), 140);
+          }
+        }}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setFeaturesOpen(false);
+        }}
+      >
+        <button
+          type="button"
+          className="nav-link nav-disclosure"
+          aria-expanded={featuresOpen}
+          aria-controls={id}
+          onClick={() => setFeaturesOpen((open) => !open)}
+          onFocus={(event) => {
+            if (event.currentTarget.matches(":focus-visible")) setFeaturesOpen(true);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowDown") return;
+            event.preventDefault();
+            setFeaturesOpen(true);
+            window.requestAnimationFrame(() => document.getElementById(id)?.querySelector("a")?.focus());
+          }}
+        >
+          Features<span className="nav-disclosure-chevron" aria-hidden="true" />
+        </button>
+        <div id={id} className="nav-drop" data-open={featuresOpen} aria-hidden={!featuresOpen}>
+          <div className="nav-drop-inner">
+            {FEATURE_LINKS.map(({ href, label, description }, index) => (
+              <a
+                key={href}
+                href={href}
+                tabIndex={featuresOpen ? undefined : -1}
+                className="nav-feature-link"
+                style={{ "--nav-item-index": index }}
+                onClick={() => setFeaturesOpen(false)}
+              >
+                <span><strong>{label}</strong><small>{description}</small></span>
+                <ArrowRight size={16} aria-hidden="true" />
+              </a>
+            ))}
           </div>
-        );
-      })}
+        </div>
+      </div>
+      <a href="/faq" className="nav-link" onPointerEnter={() => setFeaturesOpen(false)}>FAQ</a>
     </nav>
   );
 }
@@ -187,14 +177,18 @@ function NavBar({ onSignIn }) {
         <div className="nav-actions">
           <ThemeToggle className="theme-toggle-nav" />
           <button className="btn btn-ghost" onClick={onSignIn}>Sign in</button>
-          <button className="btn btn-primary" onClick={onSignIn}>Get started</button>
+          <button className="btn btn-primary" onClick={onSignIn}>Optimize resume</button>
           <button className="nav-menu-toggle" type="button" aria-label={menuOpen ? "Close navigation" : "Open navigation"} aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>
             {menuOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
         </div>
       </div>
       {menuOpen && <nav className="nav-mobile-menu" aria-label="Mobile navigation">
-        {NAV_LINKS.map(({ href, label }) => <a key={href} href={href} onClick={() => setMenuOpen(false)}>{label}</a>)}
+        <a href="/" onClick={() => setMenuOpen(false)}>Home</a>
+        <a href="/faq" onClick={() => setMenuOpen(false)}>FAQ</a>
+        <div className="nav-mobile-features-label">Features</div>
+        {FEATURE_LINKS.map(({ href, label }) => <a key={href} href={href} onClick={() => setMenuOpen(false)}>{label}</a>)}
+        <button type="button" className="btn btn-primary" onClick={() => { setMenuOpen(false); onSignIn(); }}>Optimize resume</button>
         <button type="button" className="btn btn-ghost" onClick={() => { setMenuOpen(false); onSignIn(); }}>Sign in / Create account</button>
       </nav>}
     </motion.header>
@@ -232,6 +226,16 @@ function SampleResume({ className }) {
 
 function Hero({ onSignIn }) {
   const reduce = useReducedMotion();
+  const [hasScrolled, setHasScrolled] = useState(false);
+
+  useEffect(() => {
+    const hideHintAfterScroll = () => {
+      if (window.scrollY > 40) setHasScrolled(true);
+    };
+    window.addEventListener("scroll", hideHintAfterScroll, { passive: true });
+    hideHintAfterScroll();
+    return () => window.removeEventListener("scroll", hideHintAfterScroll);
+  }, []);
 
   return (
     <motion.section className="landing-hero" aria-labelledby="hero-title">
@@ -282,9 +286,9 @@ function Hero({ onSignIn }) {
             <button className="btn btn-primary btn-lg" onClick={onSignIn}>
               <Sparkles size={18} /> Explore Zenoxi
             </button>
-            <button className="btn btn-ghost btn-lg" onClick={() => document.getElementById('chat')?.scrollIntoView({ behavior: 'smooth' })}>
+            <a className="btn btn-ghost btn-lg" href="#how">
               See how it works
-            </button>
+            </a>
           </div>
           <p className="hero-trust">
             <ShieldCheck size={14} /> AI chat · Resume tools · Website agents
@@ -293,13 +297,42 @@ function Hero({ onSignIn }) {
       </div>
       <motion.div
         className="hero-scroll-hint"
-        animate={{ y: [0, 10, 0] }}
-        transition={{ duration: 1.5, repeat: Infinity }}
+        animate={hasScrolled ? { opacity: 0, y: 12 } : { opacity: 1, y: [0, 10, 0] }}
+        transition={hasScrolled ? { duration: 0.2 } : { duration: 1.5, repeat: Infinity }}
+        style={{ pointerEvents: hasScrolled ? "none" : undefined }}
         aria-hidden="true"
       >
         <ArrowUp size={22} />
       </motion.div>
     </motion.section>
+  );
+}
+
+function RollingNumber({ value }) {
+  const [ready, setReady] = useState(false);
+  const formatted = value.toLocaleString();
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setReady(true));
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
+  return (
+    <>
+      <span className="sr-only">{formatted}</span>
+      <span className="rolling-number" aria-hidden="true">
+        {formatted.split("").map((character, index) => {
+          if (!/\d/.test(character)) return <span key={`${character}-${index}`}>{character}</span>;
+          return (
+            <span className="rolling-digit-window" key={`digit-${index}`}>
+              <span className="rolling-digit-strip" style={{ transform: `translateY(-${ready ? Number(character) * 10 : 0}%)` }}>
+                {Array.from({ length: 10 }, (_, digit) => <span key={digit}>{digit}</span>)}
+              </span>
+            </span>
+          );
+        })}
+      </span>
+    </>
   );
 }
 
@@ -310,11 +343,20 @@ function SiteStats() {
     readSiteStats(controller.signal).then(setCounts).catch(() => {});
     return () => controller.abort();
   }, []);
-  if (!Number.isInteger(counts?.resumes_generated) || !Number.isInteger(counts?.site_visits)) return null;
+  const stats = [
+    [MessageSquare, "Chats", counts?.chats],
+    [Bot, "Website agents", counts?.website_agents],
+    [FileText, "Resumes generated", counts?.resumes_generated],
+    [Users, "Site visits", counts?.site_visits],
+  ];
   return (
-    <dl className="landing-site-stats" aria-label="Zenoxi usage">
-      <div><dt>Resumes generated</dt><dd>{counts.resumes_generated.toLocaleString()}</dd></div>
-      <div><dt>Site visits</dt><dd>{counts.site_visits.toLocaleString()}</dd></div>
+    <dl className="landing-site-stats" aria-label="Zenoxi activity">
+      {stats.map(([Icon, label, value]) => (
+        <div className="landing-stat-card" key={label}>
+          <dt><span className="landing-stat-icon" aria-hidden="true"><Icon size={18} /></span>{label}</dt>
+          <dd>{Number.isInteger(value) ? <RollingNumber value={value} /> : "—"}</dd>
+        </div>
+      ))}
     </dl>
   );
 }
