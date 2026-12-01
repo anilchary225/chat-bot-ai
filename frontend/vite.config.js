@@ -1,6 +1,8 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
+const buildId = process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA || `local-${Date.now()}`;
+
 function serveLegalPages(server) {
   server.middlewares.use((request, _response, next) => {
     const page = request.url?.match(/^\/(privacy|terms|data-deletion)\/?(\?.*)?$/);
@@ -11,9 +13,30 @@ function serveLegalPages(server) {
   });
 }
 
+function deploymentVersion() {
+  const body = JSON.stringify({ buildId });
+  return {
+    name: "zenoxi-deployment-version",
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if (request.url?.split("?")[0] !== "/version.json") return next();
+        response.statusCode = 200;
+        response.setHeader("Content-Type", "application/json; charset=utf-8");
+        response.setHeader("Cache-Control", "no-store, max-age=0, must-revalidate");
+        response.end(body);
+      });
+    },
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "version.json", source: body });
+    },
+  };
+}
+
 export default defineConfig({
+  define: { __ZENOXI_BUILD_ID__: JSON.stringify(buildId) },
   plugins: [
     react(),
+    deploymentVersion(),
     {
       name: "zenoxi-legal-pages",
       configureServer: serveLegalPages,

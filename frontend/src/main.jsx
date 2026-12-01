@@ -12,11 +12,38 @@ import "./styles.css";
 
 installAuthFetch(API);
 
+const CURRENT_BUILD_ID = __ZENOXI_BUILD_ID__;
+
+function useDeploymentRefresh() {
+  useEffect(() => {
+    let active = true;
+    const checkForNewBuild = async () => {
+      try {
+        const response = await fetch(`/version.json?current=${encodeURIComponent(CURRENT_BUILD_ID)}`, { cache: "no-store" });
+        if (!active || !response.ok) return;
+        const { buildId } = await response.json();
+        if (active && buildId && buildId !== CURRENT_BUILD_ID) window.location.reload();
+      } catch { /* Stay on the current page when offline. */ }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") checkForNewBuild();
+    };
+    const interval = window.setInterval(checkForNewBuild, 60_000);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, []);
+}
+
 function requestsApp() {
   return new URLSearchParams(window.location.search).get("app") === "true";
 }
 
 function Root() {
+  useDeploymentRefresh();
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
   const [view, setView] = useState(() => {
