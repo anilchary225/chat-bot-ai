@@ -338,6 +338,7 @@ function RollingNumber({ value }) {
 
 function SiteStats() {
   const [counts, setCounts] = useState(null);
+  const reduce = useReducedMotion();
   useEffect(() => {
     const controller = new AbortController();
     readSiteStats(controller.signal).then(setCounts).catch(() => {});
@@ -351,11 +352,18 @@ function SiteStats() {
   ];
   return (
     <dl className="landing-site-stats" aria-label="Zenoxi activity">
-      {stats.map(([Icon, label, value]) => (
-        <div className="landing-stat-card" key={label}>
+      {stats.map(([Icon, label, value], index) => (
+        <motion.div
+          className="landing-stat-card"
+          key={label}
+          initial={reduce ? false : { opacity: 0, y: 18 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.35 }}
+          transition={{ duration: reduce ? 0 : 0.45, delay: reduce ? 0 : index * 0.08 }}
+        >
           <dt><span className="landing-stat-icon" aria-hidden="true"><Icon size={18} /></span>{label}</dt>
           <dd>{Number.isInteger(value) ? <RollingNumber value={value} /> : "—"}</dd>
-        </div>
+        </motion.div>
       ))}
     </dl>
   );
