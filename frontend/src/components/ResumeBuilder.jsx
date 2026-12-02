@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import RequiredSkillProjection from "./RequiredSkillProjection";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ResumePdfPreview from "./ResumePdfPreview";
 
 const BASICS = [
@@ -14,12 +15,33 @@ const blank = () => ({
     contact: { email: "", phone: "", location: "", linkedin: "", github: "", website: "", note: "" },
     education: [], skills: [], projects: [], experience: [], activities: [], certifications: [], personal: [],
   },
-  job_description: "", target_role: "", step: "basics",
+  job_description: "", target_role: "", page_mode: "auto", step: "basics",
 });
 const stages = [["basics", "Contact and education"], ["projects", "Skills and experience"], ["review", "Review and export"]];
 const emptyProject = { name: "", tech: "", live_url: "", bullets: [] };
 const lines = (value) => value.split("\n");
 const meaningful = (values) => values.filter((value) => value.trim());
+const relevanceSections = { projects: "Projects", certifications: "Certificates", activities: "Activities" };
+
+function RelevanceOptions({ matches, excluded, onToggle, onReset }) {
+  return <section className="rb-option">
+    <h4>Job relevance</h4>
+    <p>Entries with more matches appear first in each section. Uncheck any item you want to leave out of this export.</p>
+    {Object.entries(matches).map(([section, entries]) => entries.length > 0 && (
+      <fieldset key={section} className="rb-entry">
+        <legend>{relevanceSections[section]}</legend>
+        {entries.map(({ entry, terms, index }) => (
+          <label className="rb-field" key={index}>
+            <span><input type="checkbox" checked={!excluded.has(entry)} onChange={() => onToggle(entry)} />{" "}
+              {entry.name || entry.title}</span>
+            <small>{!terms ? "Run the review again to check this edit" : terms.length ? `Matches: ${terms.map(({ term }) => term).join(", ")}` : "No direct job skill match found"}</small>
+          </label>
+        ))}
+      </fieldset>
+    ))}
+    <button className="rt-ghost" type="button" onClick={onReset}>Include all entries again</button>
+  </section>;
+}
 
 async function request(api, route, payload, method = "POST", signal) {
   const options = payload === undefined ? { signal } : {
@@ -32,6 +54,16 @@ async function request(api, route, payload, method = "POST", signal) {
   if (response.ok) return response;
   const data = await response.json().catch(() => ({}));
   throw new Error(typeof data.detail === "string" ? data.detail : "The resume request could not be completed.");
+}
+
+function SkillToggles({ options, skills, onToggle }) {
+  return <div className="rb-actions">
+    {options.map((skill) => {
+      const selected = skills.some(({ items }) => items.some((item) => item.trim().toLowerCase() === skill.toLowerCase()));
+      return <button type="button" key={skill} aria-pressed={selected} className="rb-skill-toggle"
+        onClick={() => onToggle(skill)}>{skill} · {selected ? "Included" : "Off"}</button>;
+    })}
+  </div>;
 }
 
 function Field({ label, value = "", onChange, area, max = 180, placeholder }) {
@@ -71,7 +103,7 @@ function Rows({ title, singular, entries, fields, onChange }) {
   );
 }
 
-function ProjectCoach({ api, updateBullets, confirmSkill }) {
+function ProjectCoach({ api, updateBullets, skills, toggleSkill }) {
   const [notes, setNotes] = useState({ problem: "", work: "", outcome: "" });
   const [suggestions, setSuggestions] = useState(null);
   const [error, setError] = useState("");
@@ -134,22 +166,17 @@ function ProjectCoach({ api, updateBullets, confirmSkill }) {
           {suggestions.tools.length > 0 && (
             <div className="rb-tools">
               <p>Tools mentioned in your work</p>
-              <div className="rb-actions">
-                {suggestions.tools.map((tool) => <button type="button" key={tool} className="rt-ghost" onClick={() => {
-                  confirmSkill(tool);
-                  setApplied(`${tool} added to Skills`);
-                }}>Add {tool} to Skills</button>)}
-              </div>
+              <SkillToggles options={suggestions.tools} skills={skills} onToggle={toggleSkill} />
             </div>
           )}
-          {applied && <p role="status">{applied.endsWith("added to Skills") ? applied : "Bullets updated. You can edit them above."}</p>}
+          {applied && <p role="status">Bullets updated. You can edit them above.</p>}
         </div>
       )}
     </details>
   );
 }
 
-function Projects({ api, entries, onChange, confirmSkill }) {
+function Projects({ api, entries, onChange, skills, toggleSkill }) {
   const replace = (index, value) => onChange(entries.map((project, i) => i === index ? value : project));
   return (
     <section className="rb-section">
@@ -169,8 +196,8 @@ function Projects({ api, entries, onChange, confirmSkill }) {
           </div>
           <Field label="Repository or demo URL (optional)" max={500} value={project.live_url} onChange={(live_url) => replace(index, { ...project, live_url })} />
           <Field label="Project bullets (one per line)" area max={1800} value={(project.bullets || []).join("\n")}
-            onChange={(value) => replace(index, { ...project, bullets: lines(value) })} />
-          <ProjectCoach api={api} updateBullets={(bullets) => replace(index, { ...project, bullets })} confirmSkill={confirmSkill} />
+            onChange={(value) => replace(index, { ...project, description: "", bullets: lines(value) })} />
+          <ProjectCoach api={api} updateBullets={(bullets) => replace(index, { ...project, description: "", bullets })} skills={skills} toggleSkill={toggleSkill} />
           <button className="rt-ghost" type="button" onClick={() => onChange(entries.filter((_, i) => i !== index))}>Remove project {index + 1}</button>
         </fieldset>
       ))}
@@ -185,6 +212,8 @@ export default function ResumeBuilder({ api, active, onTailor }) {
   const [busy, setBusy] = useState("load");
   const [error, setError] = useState("");
   const [review, setReview] = useState(null);
+  const [relevance, setRelevance] = useState(null);
+  const [skillSuggestions, setSkillSuggestions] = useState(null);
   const [importSource, setImportSource] = useState("");
   const [importFile, setImportFile] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -204,6 +233,8 @@ export default function ResumeBuilder({ api, active, onTailor }) {
       setDraft(data.draft || blank());
       setState(data.draft ? "Saved draft restored" : "No saved draft yet");
       setReview(null);
+      setRelevance(null);
+      setSkillSuggestions(null);
       setImportFile(null);
       setImportSource("");
     } catch (err) {
@@ -224,6 +255,7 @@ export default function ResumeBuilder({ api, active, onTailor }) {
   const change = (next) => {
     setDraft(next);
     setReview(null);
+    if (next.job_description !== draft.job_description) setRelevance(null);
     setState("Unsaved changes");
   };
   const edit = (fields) => change({ ...draft, resume: { ...draft.resume, ...fields } });
@@ -258,6 +290,8 @@ export default function ResumeBuilder({ api, active, onTailor }) {
     data.resume.projects = data.resume.projects.map((project) => ({ ...project, id: crypto.randomUUID() }));
     data.resume.summary_title = "Professional Summary";
     change({ ...draft, resume: data.resume, step: "basics" });
+    setRelevance(null);
+    setSkillSuggestions(null);
     setImportSource(data.source_text);
     setImportFile(null);
     setState("Imported fields ready to review");
@@ -265,9 +299,60 @@ export default function ResumeBuilder({ api, active, onTailor }) {
   });
 
   const reviewDraft = () => perform("review", async () => {
-    const data = await (await request(api, "builder/preview", draft)).json();
+    const data = await (await request(api, "builder/preview", { ...draft, resume: exportResume })).json();
     setReview(data);
+    const skills = data.analysis?.evidence
+      .filter((item) => item.status === "not_yet")
+      .flatMap((item) => item.unsupported.length ? item.unsupported : [item.skill]);
+    setSkillSuggestions({ jd: draft.job_description, options: [...new Set(skills || [])] });
   });
+
+  const [relevanceVersion, refreshRelevance] = useState(0);
+  const [relevanceError, setRelevanceError] = useState(null);
+  const jd = draft.job_description;
+  const sourceResume = draft.resume;
+  const checkRelevance = active && draft.step === "review" && jd.trim().length >= 30;
+  useEffect(() => {
+    if (!checkRelevance) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const response = await request(api, "builder/relevance",
+          { resume: sourceResume, job_description: jd }, "POST", controller.signal);
+        const data = await response.json();
+        if (controller.signal.aborted) return;
+        const scores = Object.entries(data.sections).map(([section, rows]) => [
+          section, new Map(rows.map((terms, index) => [sourceResume[section][index], terms])),
+        ]);
+        setReview(null);
+        setRelevance((previous) => ({
+          sourceResume, jd, scores, keywords: data.keywords,
+          excluded: previous?.jd === jd ? previous.excluded : new Set(),
+          disabledKeywords: previous?.jd === jd ? previous.disabledKeywords : new Set(),
+        }));
+        setRelevanceError(null);
+      } catch {
+        if (!controller.signal.aborted) setRelevanceError({ sourceResume, jd });
+      }
+    }, 300);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [api, checkRelevance, sourceResume, jd, relevanceVersion]);
+
+  const toggleExportKeyword = (keyword) => {
+    const disabledKeywords = new Set(relevance.disabledKeywords);
+    if (disabledKeywords.has(keyword)) disabledKeywords.delete(keyword);
+    else disabledKeywords.add(keyword);
+    setRelevance({ ...relevance, disabledKeywords });
+    setReview(null);
+  };
+
+  const toggleExportEntry = (entry) => {
+    const excluded = new Set(relevance.excluded);
+    if (excluded.has(entry)) excluded.delete(entry);
+    else excluded.add(entry);
+    setRelevance({ ...relevance, excluded });
+    setReview(null);
+  };
 
   const draftSummary = async () => {
     setSummaryBusy(true);
@@ -288,8 +373,8 @@ export default function ResumeBuilder({ api, active, onTailor }) {
   };
 
   const download = (format) => perform(format, async () => {
-    const file = format === "pdf" && preview?.resume === draft.resume
-      ? preview.file : await (await request(api, format, { resume: draft.resume })).blob();
+    const file = format === "pdf" && preview?.resume === exportResume && preview.pageMode === pageMode
+      ? preview.file : await (await request(api, format, { resume: exportResume, page_mode: pageMode })).blob();
     const url = URL.createObjectURL(file);
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -298,36 +383,83 @@ export default function ResumeBuilder({ api, active, onTailor }) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
 
-  const confirmSkill = (tool) => {
+  const toggleSkill = (skill) => {
     const groups = draft.resume.skills;
-    if (groups.some(({ items }) => items.some((item) => item.toLowerCase() === tool.toLowerCase()))) return;
-    const first = groups[0] || { group: "Technical skills", items: [] };
-    edit({ skills: [{ ...first, items: [...first.items, tool] }, ...groups.slice(1)] });
+    const matches = (item) => item.trim().toLowerCase() === skill.toLowerCase();
+    if (groups.some(({ items }) => items.some(matches))) {
+      edit({ skills: groups.map((group) => ({ ...group, items: group.items.filter((item) => !matches(item)) })) });
+      return;
+    }
+    const index = groups.findIndex((group) => group.group === "Technical skills");
+    if (index < 0) {
+      edit({ skills: [...groups, { group: "Technical skills", items: [skill] }] });
+    } else {
+      edit({ skills: groups.map((group, i) => i === index ? { ...group, items: [...group.items, skill] } : group) });
+    }
   };
 
   const resume = draft.resume;
-  const ready = !!resume.name.trim() && (resume.education.some((row) => row.degree?.trim() || row.school?.trim()) ||
-    resume.projects.some((row) => row.name?.trim()) || resume.experience.some((row) => row.title?.trim()) ||
-    resume.skills.some((group) => meaningful(group.items).length));
+  const { exportResume, relevanceMatches } = useMemo(() => {
+    if (!relevance || relevance.jd !== jd) return { exportResume: resume, relevanceMatches: {} };
+    const next = { ...resume };
+    const matches = {};
+    for (const [section, scores] of relevance.scores) {
+      const rows = resume[section].map((entry, index) => ({
+        entry, index, terms: scores.get(entry),
+      }));
+      for (const row of rows) {
+        row.score = (row.terms || []).reduce((sum, term) => sum + (term.required ? 2 : 1), 0);
+      }
+      rows.sort((a, b) => b.score - a.score);
+      matches[section] = rows.filter(({ entry }) => entry.name?.trim() || entry.title?.trim());
+      next[section] = rows.filter(({ entry }) => !relevance.excluded.has(entry)).map(({ entry }) => entry);
+    }
+    const key = (term) => term.trim().toLowerCase();
+    const disabled = new Set([...relevance.disabledKeywords].map(key));
+    next.skills = resume.skills.map((group) => ({
+      ...group, items: group.items.filter((item) => !disabled.has(key(item))),
+    }));
+    const listed = new Set(next.skills.flatMap(({ items }) => items.map(key)));
+    const additional = relevance.keywords.filter((keyword) => {
+      const id = key(keyword);
+      if (disabled.has(id) || listed.has(id)) return false;
+      listed.add(id);
+      return true;
+    });
+    if (additional.length) next.skills.push({ group: "Job-related skills", items: additional });
+    return { exportResume: next, relevanceMatches: matches };
+  }, [resume, relevance, jd]);
+  const pageMode = draft.page_mode || "auto";
+  const ready = !!exportResume.name.trim() && (exportResume.education.some((row) => row.degree?.trim() || row.school?.trim()) ||
+    exportResume.projects.some((row) => row.name?.trim()) || exportResume.experience.some((row) => row.title?.trim()) ||
+    exportResume.skills.some((group) => meaningful(group.items).length));
   useEffect(() => {
-    if (!active || !ready || (preview?.resume === resume && preview.version === previewVersion)) return undefined;
+    if (!active || !ready || (preview?.resume === exportResume && preview.pageMode === pageMode && preview.version === previewVersion)) return undefined;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const response = await request(api, "pdf", { resume }, "POST", controller.signal);
+        const response = await request(api, "pdf", { resume: exportResume, page_mode: pageMode }, "POST", controller.signal);
         const file = await response.blob();
-        if (!controller.signal.aborted) setPreview({ file, resume, version: previewVersion });
+        if (!controller.signal.aborted) setPreview({ file, resume: exportResume, pageMode, pages: Number(response.headers.get("X-Resume-Pages")), version: previewVersion });
       } catch {
-        if (!controller.signal.aborted) setPreviewError({ resume, version: previewVersion });
+        if (!controller.signal.aborted) setPreviewError({ resume: exportResume, pageMode, version: previewVersion });
       }
     }, 400);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [active, api, ready, resume, preview, previewVersion]);
-  const previewFailed = ready && previewError?.resume === resume && previewError.version === previewVersion;
-  const previewPending = ready && !previewFailed && (preview?.resume !== resume || preview.version !== previewVersion);
+  }, [active, api, ready, exportResume, pageMode, preview, previewVersion]);
+  const previewFailed = ready && previewError?.resume === exportResume && previewError.pageMode === pageMode && previewError.version === previewVersion;
+  const previewPending = ready && !previewFailed && (preview?.resume !== exportResume || preview.pageMode !== pageMode || preview.version !== previewVersion);
+  const pageCount = !previewPending && !previewFailed ? preview?.pages || 0 : 0;
+  const pageLimit = pageMode === "two" ? 2 : 1;
+  const needsProjectDetails = exportResume.projects.some((project) => project.name?.trim() && !meaningful(project.bullets || []).length && !project.description?.trim());
+  const relevanceFailed = relevanceError?.sourceResume === sourceResume && relevanceError.jd === jd;
+  const relevancePending = checkRelevance && !relevanceFailed &&
+    (relevance?.sourceResume !== sourceResume || relevance.jd !== jd);
+  const canExport = !relevancePending && ready && !!pageCount && pageCount <= pageLimit && !needsProjectDetails && !busy;
+  const suggestedSkills = skillSuggestions?.jd === draft.job_description ? skillSuggestions.options : [];
   const current = stages.findIndex(([key]) => key === draft.step);
   const hasEdits = state === "Unsaved changes" || state === "Imported fields ready to review";
 
@@ -341,6 +473,8 @@ export default function ResumeBuilder({ api, active, onTailor }) {
             change(blank());
             setImportFile(null);
             setImportSource("");
+            setSkillSuggestions(null);
+            setRelevance(null);
             setError("");
           }}>Start from scratch</button>
           {error && <button type="button" className="rt-ghost" disabled={!!busy} onClick={() => {
@@ -410,7 +544,7 @@ export default function ResumeBuilder({ api, active, onTailor }) {
                 </fieldset>;
               })}
             </section>
-            <Projects api={api} entries={resume.projects} onChange={(projects) => edit({ projects })} confirmSkill={confirmSkill} />
+            <Projects api={api} entries={resume.projects} onChange={(projects) => edit({ projects })} skills={resume.skills} toggleSkill={toggleSkill} />
             <Rows title="Work experience (optional)" singular="Role" entries={resume.experience} fields={EXPERIENCE} onChange={(experience) => edit({ experience })} />
             <Rows title="Certifications (optional)" singular="Certification" entries={resume.certifications}
               fields={[["Certification name", "name"], ["Issuer", "issuer"]]} onChange={(certifications) => edit({ certifications })} />
@@ -432,16 +566,60 @@ export default function ResumeBuilder({ api, active, onTailor }) {
               </div>}
             </div>
             {!ready && <p>Add your name and at least one education, project, work, or skills entry to export.</p>}
+            {needsProjectDetails && <p role="status">Add at least one bullet to each named project before exporting.</p>}
+            {(pageCount > 1 || pageMode !== "auto") && <fieldset className="rb-entry">
+              <legend>Resume length</legend>
+              {pageMode === "auto" && <p>Your draft takes {pageCount} pages. Choose a length before exporting.</p>}
+              <div className="rb-actions">
+                {[["one", "One page"], ["two", "Up to two pages"]].map(([mode, label]) =>
+                  <label key={mode}><input type="radio" name="resume-length" checked={pageMode === mode}
+                    onChange={() => change({ ...draft, page_mode: mode })} /> {label}</label>)}
+              </div>
+              {pageCount > pageLimit && pageMode !== "auto" && <p role="status">
+                The draft still takes {pageCount} pages at 8 pt. {pageMode === "one" ? "Choose up to two pages or shorten the draft." : "Shorten the draft to fit two pages."}
+              </p>}
+            </fieldset>}
+            {checkRelevance && <div className="rb-summary-help">
+              {relevancePending && <p role="status">Checking job relevance…</p>}
+              {relevanceFailed && <button type="button" className="rt-ghost" onClick={() => {
+                setRelevanceError(null);
+                refreshRelevance((version) => version + 1);
+              }}>Retry job relevance check</button>}
+              {!!relevance?.keywords.length && <section className="rb-option">
+                <h4>Include supported job keywords in Skills</h4>
+                <p>These are included by default. Turn off any you want to omit from Skills in this export.</p>
+                <div className="rb-actions">
+                  {relevance.keywords.map((keyword) => <button key={keyword} type="button"
+                    className="rb-skill-toggle" aria-pressed={!relevance.disabledKeywords.has(keyword)}
+                    onClick={() => toggleExportKeyword(keyword)}>
+                    {keyword} · {relevance.disabledKeywords.has(keyword) ? "Off" : "Included"}
+                  </button>)}
+                </div>
+              </section>}
+              {relevance?.scores.length === 0 && !relevancePending && <p>No job skills could be identified in the description.</p>}
+              {Object.values(relevanceMatches).some((rows) => rows.length) &&
+                <RelevanceOptions matches={relevanceMatches} excluded={relevance.excluded}
+                  onToggle={toggleExportEntry} onReset={() => {
+                    setRelevance({ ...relevance, excluded: new Set() });
+                    setReview(null);
+                  }} />}
+            </div>}
+            {!!suggestedSkills.length && <section className="rb-option">
+              <h4>Suggested skills from the job description</h4>
+              <p>Turn on only skills you’ve used. Your Skills section updates immediately.</p>
+              <SkillToggles options={suggestedSkills} skills={resume.skills} onToggle={toggleSkill} />
+            </section>}
             <div className="rb-actions">
-              <button type="button" className="rt-primary" disabled={!ready} onClick={reviewDraft}>{busy === "review" ? "Checking…" : "Check draft"}</button>
-              <button type="button" className="rt-ghost" disabled={!ready} onClick={() => download("pdf")}>Download PDF</button>
-              <button type="button" className="rt-ghost" disabled={!ready} onClick={() => download("docx")}>Download Word</button>
+              <button type="button" className="rt-primary" disabled={!ready || !!busy || relevancePending} onClick={reviewDraft}>{busy === "review" ? "Checking…" : "Check draft"}</button>
+              <button type="button" className="rt-ghost" disabled={!canExport} onClick={() => download("pdf")}>Download PDF</button>
+              <button type="button" className="rt-ghost" disabled={!canExport} onClick={() => download("docx")}>Download Word</button>
             </div>
             {review && <>
-              <p role="status">{review.layout.one_page ? "The PDF fits on one page." : "The PDF exceeds one page. Shorten the draft if you want a one-page export."}</p>
+              <p role="status">{review.layout.one_page ? "The PDF fits on one page." : `The PDF takes ${review.layout.pages} pages.`}</p>
               {review.analysis && <div className="rb-option">
                 <h4>Estimated ATS match {review.analysis.score}/100</h4>
                 <p>Keyword coverage {review.analysis.keyword_score}%</p>
+                <RequiredSkillProjection analysis={review.analysis} />
                 {!!review.analysis.missing.length && <p>Missing keywords: {review.analysis.missing.join(", ")}</p>}
                 <button type="button" className="rt-ghost"
                   onClick={() => onTailor(review.text, draft.job_description, draft.target_role, resume.candidate_type)}>

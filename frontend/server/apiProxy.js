@@ -11,7 +11,7 @@ const responseHeaders = [
   "content-type", "content-disposition", "retry-after", "www-authenticate",
   "access-control-allow-origin", "access-control-allow-methods",
   "access-control-allow-headers", "access-control-allow-credentials",
-  "access-control-max-age", "vary", "etag",
+  "access-control-max-age", "access-control-expose-headers", "vary", "etag", "x-resume-pages",
 ];
 
 function failure(status, detail) {

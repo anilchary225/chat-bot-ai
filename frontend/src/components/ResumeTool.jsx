@@ -1,3 +1,4 @@
+import RequiredSkillProjection from "./RequiredSkillProjection";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "framer-motion";
 import {
@@ -612,6 +613,7 @@ export default function ResumeTool({ api }) {
                 <p className="rt-note">A skills mention can raise keyword overlap. Review the evidence for required skills below.</p>
               </div>
             </div>
+            <RequiredSkillProjection analysis={analysis} />
             <RequirementEvidence evidence={analysis.evidence} />
             <KeywordList title="Matched keywords" items={analysis.matched} kind="hit" />
             <KeywordList title="Missing keywords" items={analysis.missing} kind="miss" />
@@ -680,6 +682,7 @@ export default function ResumeTool({ api }) {
               </div>
             </div>}
 
+            <RequiredSkillProjection analysis={result.after} />
             <RequirementEvidence evidence={result.after?.evidence} />
             <div className="rt-two">
               {result.resume.changes.length > 0 && (

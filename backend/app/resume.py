@@ -140,6 +140,13 @@ PROSE_SKILLS = {
     "Object-oriented programming": ("OOP", "Object oriented programming"),
     "SDLC": ("software development life cycle", "software development lifecycle"),
     "AI/ML": ("AI ML", "artificial intelligence and machine learning"),
+    "RAG": ("retrieval-augmented generation", "retrieval augmented generation"),
+    "Prompt engineering": (), "AI agents": ("LLM-based agents", "LLM agents"),
+    "Embeddings": (), "Vector databases": ("vector database",), "LLM evaluation": (),
+    "LangChain": (), "LangGraph": (), "Model training": (), "Model evaluation": (),
+    "Software validation": (), "QA automation": (), "DevOps": (),
+    "SRE": ("site reliability engineering",), "Developer productivity": (),
+    "Microservices": (), "Semiconductor": (), "Embedded systems": ("embedded environments",),
     "Machine learning": (), "Scikit-learn": ("scikit learn", "scikit‑learn", "sklearn"),
     "TensorFlow": (), "PyTorch": (), "Jupyter Notebook": ("Jupyter Notebooks",),
     "Pandas": (), "NumPy": (), "Matplotlib": (), "Seaborn": (),
@@ -254,12 +261,14 @@ def job_requirements(jd_text: str) -> list[dict]:
     for raw_line in lines.splitlines():
         line = raw_line.replace("**", "").strip()
         heading = line.rstrip(":").casefold()
+        if heading in {"bullet icon", "seniority icon"}:
+            continue
         if heading in {"preferred candidate profile", "preferred qualifications", "preferred skills"}:
             prose_priority = "preferred"
             list_priority = None
         elif not line or heading in {
             "role & responsibilities", "roles & responsibilities", "key responsibilities", "key skills",
-            "education", "who can apply", "what you'll gain", "what youll gain",
+            "education", "who can apply", "what you'll gain", "what youll gain", "other", "languages", "seniority",
         }:
             prose_priority = "mentioned"
             list_priority = None
@@ -375,6 +384,7 @@ def analyze(resume_text: str, jd_text: str, project_notes: str = "") -> dict:
     requirements = job_requirements(jd_text)
     keywords = [
         {"term": " or ".join(item["options"]), "options": item["options"],
+         "required": item["priority"] == "required",
          "weight": 2 if item["priority"] == "required" else 1}
         for item in requirements
     ] or extract_keywords(jd_text)
@@ -389,10 +399,25 @@ def analyze(resume_text: str, jd_text: str, project_notes: str = "") -> dict:
         (matched if found else missing).append(kw)
 
     total = sum(k["weight"] for k in keywords) or 1
-    keyword_score = sum(k["weight"] for k in matched) / total
+    matched_weight = sum(k["weight"] for k in matched)
+    keyword_score = matched_weight / total
     checks = _checks(resume_text)
     check_score = sum(c["ok"] for c in checks) / len(checks)
-    score = round(100 * (0.75 * keyword_score + 0.25 * check_score)) if keywords else round(100 * check_score)
+
+    def score_for(weight: int) -> int:
+        return round(100 * (0.75 * (weight / total) + 0.25 * check_score))
+
+    score = score_for(matched_weight) if keywords else round(100 * check_score)
+    missing_required = [item for item in missing if item.get("required")]
+    required_skill_projection = None
+    if missing_required:
+        required_skill_projection = {
+            "score": score_for(matched_weight + sum(item["weight"] for item in missing_required)),
+            "skills": [
+                {"term": item["term"], "score": score_for(matched_weight + item["weight"])}
+                for item in missing_required
+            ],
+        }
     return {
         "score": score,
         "keyword_score": round(100 * keyword_score),
@@ -401,7 +426,40 @@ def analyze(resume_text: str, jd_text: str, project_notes: str = "") -> dict:
         "missing": [k["term"] for k in missing],
         "checks": checks,
         "evidence": _requirement_evidence(resume_text, requirements, project_notes),
+        "required_skill_projection": required_skill_projection,
     }
+
+
+def builder_relevance(resume: dict, jd_text: str) -> dict:
+    """Return job skill matches for optional entries, in source order."""
+    requirements = job_requirements(jd_text)
+    if not requirements:
+        return {}
+    results = {}
+    for section, fields in {
+        "projects": ("name", "tech", "description", "bullets"),
+        "certifications": ("name", "issuer"),
+        "activities": ("title", "detail"),
+    }.items():
+        results[section] = []
+        for entry in _list(resume.get(section)):
+            text = _builder_entry_text(entry, fields)
+            results[section].append([
+                {"term": " or ".join(req["options"]), "required": req["priority"] == "required"}
+                for req in requirements
+                if any(contains_term(text, term) for option in req["options"] for term in job_skill_terms(option))
+            ])
+    return results
+
+
+def _builder_entry_text(entry, fields: tuple[str, ...]) -> str:
+    if not isinstance(entry, dict):
+        return _s(entry)
+    return " ".join(
+        _s(item)
+        for field in fields
+        for item in (entry[field] if isinstance(entry.get(field), list) else [entry.get(field)])
+    )
 
 
 # ---------- AI tailoring ----------
@@ -557,6 +615,14 @@ def _source_statements(text: str) -> list[str]:
     return list(dict.fromkeys(_s(statement) for statement in statements if _s(statement)))
 
 
+def _explicit_source_bullets(text: str) -> list[str]:
+    """Keep each original list item intact, including wrapped lines."""
+    marked = SOURCE_BULLET.sub("\n• ", text)
+    return list(dict.fromkeys(
+        " ".join(item.split()) for item in re.split(r"\n•\s+", marked)[1:] if item.strip()
+    ))
+
+
 def _short_source_statements(text: str) -> list[str]:
     statements = []
     for statement in _source_statements(text):
@@ -638,7 +704,7 @@ def _project_action(fact: str) -> str:
     return re.sub(r"^Uses\b", "Used", fact, count=1, flags=re.I)
 
 
-def ground_projects(draft: dict, source: str) -> None:
+def ground_projects(draft: dict, source: str, *, preserve_source_bullets: bool = False) -> None:
     """Use only source text from the corresponding project for generated project bullets."""
     lines = source.splitlines()
     section_start = next((i + 1 for i, line in enumerate(lines) if PROJECT_SECTION.fullmatch(line)), None)
@@ -676,6 +742,7 @@ def ground_projects(draft: dict, source: str) -> None:
         body = LIVE_LINK.sub("", body)
         first_line = LIVE_LINK.sub("", first_line)
         body = re.sub(r",[ \t]*\n[ \t]*", ", ", body)
+        source_bullets = _explicit_source_bullets(body) if preserve_source_bullets else []
         tech = re.search(r"\b(?:tech(?:nologies)?|tech stack)[ \t]*:[ \t]*(.+?)(?:\.(?=\s|$)|\n|$)", body, re.I)
         if tech:
             project["tech"] = _s(tech[1]).strip(" |,")
@@ -687,7 +754,11 @@ def ground_projects(draft: dict, source: str) -> None:
             # An inline period can introduce a statement. A pipe or dash usually continues the title.
             inline = first_line.strip()
             body = LIVE_LINK.sub("", "\n".join([inline.lstrip(". ") if inline.startswith(".") else "", *lines[index + 1:end]]))
-        bullets = _project_bullets(body)
+        bullets = [
+            item for item in source_bullets
+            if not re.match(r"^(?:tech(?:nologies)?|tech stack)\s*:", item, re.I)
+        ]
+        bullets = bullets or _project_bullets(body)
         project["bullets"] = bullets
         project["description"] = " ".join(bullets)
         verified[project["name"].casefold()] = project
@@ -752,7 +823,7 @@ def format_project_bullets(draft: dict) -> None:
         project["description"] = " ".join(bullets)
 
 
-def ground_experience(draft: dict, source: str) -> None:
+def ground_experience(draft: dict, source: str, *, preserve_source_bullets: bool = False) -> None:
     """Use the candidate's statements from the matching title and employer block."""
     lines = source.splitlines()
     start = next((i + 1 for i, line in enumerate(lines) if EXPERIENCE_SECTION.fullmatch(line)), None)
@@ -803,9 +874,32 @@ def ground_experience(draft: dict, source: str) -> None:
                 break
             elif body or WORK_ACTION.match(stripped):
                 body.append(line)
-        job["bullets"] = _short_source_statements("\n".join(body))[:MAX_RESUME_BULLETS]
+        body_text = "\n".join(body)
+        bullets = _explicit_source_bullets(body_text) if preserve_source_bullets else []
+        job["bullets"] = bullets or _short_source_statements(body_text)[:MAX_RESUME_BULLETS]
         verified.add(id(job))
     draft["experience"] = [job for job in draft["experience"] if id(job) in verified]
+
+
+def restore_builder_certifications(draft: dict, source: str) -> None:
+    """Restore certificates from the source when extraction misses some."""
+    lines = source.splitlines()
+    for index, line in enumerate(lines):
+        if not re.fullmatch(r"\s*#*\s*(?:certificates|certifications)\s*:?\s*", line, re.I):
+            continue
+        end = next((i for i in range(index + 1, len(lines)) if any(
+            heading.fullmatch(lines[i])
+            for heading in (RESUME_HEADING, PROJECT_SECTION, EXPERIENCE_SECTION, SUMMARY_SECTION)
+        )), len(lines))
+        body = "\n".join(lines[index + 1:end])
+        items = _explicit_source_bullets(body)
+        if items:
+            draft["certifications"] = [{"name": item, "issuer": ""} for item in items]
+            return
+        break
+    draft["certifications"] = [
+        cert for cert in draft["certifications"] if contains_term(source, cert["name"])
+    ]
 
 
 SUMMARY_ACTIONS = {
@@ -1035,7 +1129,7 @@ def ground_summary(draft: dict, source: str, jd: str = "", target_role: str = ""
             break
     draft["summary"] = " ".join(filter(None, [*summary, closing]))
 
-def clean_resume(data: dict, candidate_type: str = "fresher") -> dict:
+def clean_resume(data: dict, candidate_type: str = "fresher", *, preserve_experience: bool = False) -> dict:
     """Coerce the model's JSON into the expected shape so rendering never breaks."""
     contact = data.get("contact") if isinstance(data.get("contact"), dict) else {}
     title = _s(data.get("summary_title")).title()
@@ -1066,9 +1160,10 @@ def clean_resume(data: dict, candidate_type: str = "fresher") -> dict:
                 out["skills"].append({"group": _s(group.get("group")), "items": items})
     for job in _list(data.get("experience")):
         if isinstance(job, dict) and (_s(job.get("title")) or _s(job.get("company"))):
+            bullets = [_s(b) for b in _list(job.get("bullets")) if _s(b)]
             out["experience"].append({
                 **{k: _s(job.get(k)) for k in ("title", "company", "location", "start", "end")},
-                "bullets": [_s(b) for b in _list(job.get("bullets")) if _s(b)][:MAX_RESUME_BULLETS],
+                "bullets": bullets if preserve_experience else bullets[:MAX_RESUME_BULLETS],
             })
     for project in _list(data.get("projects")):
         if isinstance(project, dict) and _s(project.get("name")):
@@ -1238,7 +1333,7 @@ def _pdf_once(r: dict, s: float, spacing: float = 0) -> tuple[bytes, int]:
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import inch
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
     from reportlab.platypus.flowables import HRFlowable
 
     e = lambda text: escape(text or "")  # noqa: E731
@@ -1256,7 +1351,7 @@ def _pdf_once(r: dict, s: float, spacing: float = 0) -> tuple[bytes, int]:
                                 alignment=TA_CENTER, textColor=colors.HexColor("#1F2937"))
     center = ParagraphStyle("center", parent=base, alignment=TA_CENTER, fontSize=size * 0.95, leading=lead * 0.98)
     heading = ParagraphStyle("heading", parent=base, fontName="Times-Bold", fontSize=size * 1.04,
-                             spaceBefore=7 * s + 7 * extra, spaceAfter=0)
+                             spaceBefore=7 * s + 7 * extra, spaceAfter=0, keepWithNext=True)
     right = ParagraphStyle("right", parent=base, alignment=2)
     right_italic = ParagraphStyle("ri", parent=right, fontName="Times-Italic")
 
@@ -1267,8 +1362,10 @@ def _pdf_once(r: dict, s: float, spacing: float = 0) -> tuple[bytes, int]:
 
     def section(title: str):
         story.append(Paragraph(e(title.upper()), heading))
-        story.append(HRFlowable(width="100%", thickness=0.9, color=ink, spaceBefore=1.5 * s,
-                                spaceAfter=3 * s + 2 * extra))
+        rule = HRFlowable(width="100%", thickness=0.9, color=ink, spaceBefore=1.5 * s,
+                          spaceAfter=3 * s + 2 * extra)
+        rule.keepWithNext = True
+        story.append(rule)
 
     def row(left, right_text, right_style=right, left_w=0.78):
         table = Table([[left, Paragraph(e(right_text), right_style)]], colWidths=[width * left_w, width * (1 - left_w)])
@@ -1315,8 +1412,18 @@ def _pdf_once(r: dict, s: float, spacing: float = 0) -> tuple[bytes, int]:
             return
         section(title)
         for g in r["skills"]:
-            label = f"<b>{e(g['group'])}:</b> " if g["group"] else ""
-            story.append(Paragraph(label + e(", ".join(g["items"])), base))
+            items = Paragraph(e(", ".join(g["items"])), base)
+            if not g["group"]:
+                story.append(items)
+                continue
+            table = Table([[Paragraph(f"<b>{e(g['group'])}</b>", base), Paragraph(":", base), items]],
+                          colWidths=[width * 0.28, 10, width * 0.72 - 10], hAlign="LEFT")
+            table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                       ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                                       ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                                       ("TOPPADDING", (0, 0), (-1, -1), 0),
+                                       ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
+            story.append(table)
 
     def experience_section():
         if not r["experience"]:
@@ -1341,9 +1448,10 @@ def _pdf_once(r: dict, s: float, spacing: float = 0) -> tuple[bytes, int]:
             if p.get("live_url"):
                 label = "GitHub" if urlsplit(p["live_url"]).hostname == "github.com" else "Live"
                 title += f' | <link href="{e(p["live_url"])}" color="#1D4ED8">{label}</link>'
-            story.append(Paragraph(title, base))
-            for statement in p["bullets"]:
-                story.append(Paragraph(e(statement), entry_bullet, bulletText="-"))
+            title_style = ParagraphStyle("project_title", parent=base, keepWithNext=bool(p["bullets"]))
+            entry = [Paragraph(title, title_style)]
+            entry.extend(Paragraph(e(statement), entry_bullet, bulletText="-") for statement in p["bullets"])
+            story.append(KeepTogether(entry))
             if i < len(r["projects"]) - 1:
                 story.append(Spacer(1, 2.5 * s + 4 * extra))
 
@@ -1388,18 +1496,56 @@ def _pdf_once(r: dict, s: float, spacing: float = 0) -> tuple[bytes, int]:
     return buffer.getvalue(), pages["n"]
 
 
+def _space_single_page(resume: dict, scale: float, base_pdf: bytes) -> bytes:
+    for spacing in PDF_SPACING_LEVELS:
+        data, pages = _pdf_once(resume, scale, spacing)
+        if pages == 1:
+            return data
+    return base_pdf
+
+
 def render_pdf(r: dict) -> tuple[bytes, float, bool]:
     """Fit an A4 page at the largest readable size, then use available space for spacing."""
     data = b""
     for scale in FIT_SCALES:
         data, pages = _pdf_once(r, scale)
         if pages <= 1:
-            for spacing in PDF_SPACING_LEVELS:
-                spaced_data, spaced_pages = _pdf_once(r, scale, spacing)
-                if spaced_pages <= 1:
-                    return spaced_data, scale, True
-            return data, scale, True
+            return _space_single_page(r, scale, data), scale, True
     return data, FIT_SCALES[-1], False
+
+
+def compact_builder_resume(resume: dict) -> dict:
+    """Remove repeated wording while retaining each distinct fact and skill."""
+    def compact(text):
+        text = " ".join(text.split())
+        return " ".join(dict.fromkeys(re.split(r"(?<=[.!?])\s+(?=[A-Z])", text)))
+
+    return {
+        **resume,
+        "summary": compact(resume["summary"]),
+        **{
+            section: [
+                {**entry, "bullets": list(dict.fromkeys(compact(bullet) for bullet in entry["bullets"]))}
+                for entry in resume[section]
+            ]
+            for section in ("projects", "experience")
+        },
+    }
+
+
+def render_builder_pdf(resume: dict, page_mode: str) -> tuple[bytes, float, int]:
+    """Use normal size for the initial preview and fit only after a page choice."""
+    if page_mode == "one":
+        resume = compact_builder_resume(resume)
+    target = 2 if page_mode == "two" else 1
+    scales = (1.0,) if page_mode == "auto" else (1.0, 0.96, 0.92, 0.88, 0.85, 8 / 9.6)
+    for scale in scales:
+        data, pages = _pdf_once(resume, scale)
+        if pages == 1:
+            return _space_single_page(resume, scale, data), scale, pages
+        if pages <= target:
+            return data, scale, pages
+    return data, scale, pages
 
 
 def fit_generated_resume(draft: dict) -> tuple[float, bool]:
@@ -1503,6 +1649,7 @@ def render_docx(r: dict, scale: float | None = None) -> bytes:
         run(p, "•  ")
         for text, bold in parts:
             run(p, text, bold=bold)
+        return p
 
     c = r["contact"]
     p = para(WD_ALIGN_PARAGRAPH.CENTER, after=2 * s)
@@ -1544,7 +1691,15 @@ def render_docx(r: dict, scale: float | None = None) -> bytes:
         heading(title)
         for g in r["skills"]:
             p = para(after=0.4 * s)
-            run(p, f"{g['group']}: " if g["group"] else "")
+            if g["group"]:
+                label_width = int(text_width * 0.28)
+                items_width = label_width + Pt(10)
+                p.paragraph_format.left_indent = items_width
+                p.paragraph_format.first_line_indent = -items_width
+                p.paragraph_format.tab_stops.add_tab_stop(label_width)
+                p.paragraph_format.tab_stops.add_tab_stop(items_width)
+                run(p, g["group"], bold=True)
+                run(p, "\t:\t")
             run(p, ", ".join(g["items"]))
 
     def experience_section():
@@ -1579,8 +1734,10 @@ def render_docx(r: dict, scale: float | None = None) -> bytes:
             if project.get("live_url"):
                 run(p, " | ")
                 live_link(p, project["live_url"])
-            for statement in project["bullets"]:
-                bullet([(statement, False)], justify=True)
+            p.paragraph_format.keep_with_next = bool(project["bullets"])
+            for index, statement in enumerate(project["bullets"]):
+                point = bullet([(statement, False)], justify=True)
+                point.paragraph_format.keep_with_next = index < len(project["bullets"]) - 1
 
     def certificates_section():
         if not r["certifications"]:
