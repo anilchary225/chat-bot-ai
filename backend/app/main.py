@@ -31,7 +31,8 @@ from .chat_core import (
 from .config import settings
 from .db import close_db, connect_db, get_db
 from .documents import MAX_UPLOAD_BYTES, DocumentError, extract_text
-from .openrouter import complete_chat, stream_chat
+from .openrouter import stream_chat
+from .resume_inference import complete_resume
 from .schemas import CreateChatRequest, SendMessageRequest
 from .search import SearchError
 from .site_metrics import record_event, record_generated_resume, site_totals
@@ -167,6 +168,7 @@ async def health():
         "status": "ok" if db_ok else "degraded",
         "database": "connected" if db_ok else "unavailable",
         "model": settings.openrouter_model,
+        "resume_model": settings.resume_bedrock_model_id or settings.openrouter_model,
         "inference": settings.openrouter_base_url,
     }
 
@@ -466,7 +468,7 @@ async def import_builder_resume(
         {"role": "user", "content": source[:30000]},
     ]
     try:
-        raw = await complete_chat(messages, temperature=0, max_tokens=4000)
+        raw = await complete_resume(messages, temperature=0)
         resume = resume_tool.clean_resume(resume_tool.parse_json(raw), candidate_type, preserve_experience=True)
         resume_tool.ground_projects(resume, source, preserve_source_bullets=True)
         resume_tool.ground_experience(resume, source, preserve_source_bullets=True)
@@ -605,9 +607,9 @@ async def resume_tailor(payload: TailorRequest, user: dict = Depends(current_use
         payload.resume_text, payload.job_description, before, payload.candidate_type, project_notes
     )
     last_error: Exception | None = None
-    for _ in range(2):  # free models sometimes return broken JSON; retry once
+    for attempt in range(2):  # after unusable model output, retry on the default provider
         try:
-            raw = await complete_chat(messages, temperature=0.3, max_tokens=4000)
+            raw = await complete_resume(messages, temperature=0.3, prefer_ergo=attempt == 0)
             tailored = resume_tool.clean_resume(resume_tool.parse_json(raw), payload.candidate_type)
             resume_tool.ground_projects(tailored, payload.resume_text)
             resume_tool.ground_experience(tailored, payload.resume_text)
@@ -659,9 +661,9 @@ async def resume_tailor_general(
 
     messages = resume_tool.general_tailor_messages(source_text, candidate_type)
     last_error: Exception | None = None
-    for _ in range(2):  # retry once if a free model returns malformed JSON
+    for attempt in range(2):  # retry on the default provider if the draft is unusable
         try:
-            raw = await complete_chat(messages, temperature=0.3, max_tokens=4000)
+            raw = await complete_resume(messages, temperature=0.3, prefer_ergo=attempt == 0)
             tailored = resume_tool.clean_resume(resume_tool.parse_json(raw), candidate_type)
             resume_tool.ground_projects(tailored, source_text)
             resume_tool.ground_experience(tailored, source_text)

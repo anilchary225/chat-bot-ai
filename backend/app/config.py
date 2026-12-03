@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     openrouter_api_key_2: str | None = None
     openrouter_api_key_3: str | None = None
     bedrock_model_id: str = ""
+    resume_bedrock_model_id: str = ""
     aws_region: str | None = None
     aws_free_tier_live: bool = False
     aws_free_tier_total_credits_usd: Decimal | None = Field(default=None, gt=0)
