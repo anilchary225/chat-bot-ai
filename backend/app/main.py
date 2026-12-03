@@ -489,7 +489,7 @@ async def preview_builder(payload: BuilderDraft, user: dict = Depends(current_us
     _, scale, pages = await asyncio.to_thread(resume_tool.render_builder_pdf, resume, payload.page_mode)
     if payload.page_mode == "one":
         resume = resume_tool.compact_builder_resume(resume)
-    text = resume_tool.resume_to_text(resume)
+    text = resume_tool.resume_to_text(resume, builder_order=True)
     return {
         "text": text, "layout": {"scale": scale, "one_page": pages == 1, "pages": pages},
         "analysis": resume_tool.analyze(text, payload.job_description) if len(payload.job_description.strip()) >= 30 else None,
@@ -705,7 +705,8 @@ async def resume_docx(payload: DocxRequest, user: dict = Depends(current_user)):
         _, scale, _ = await asyncio.to_thread(resume_tool.render_builder_pdf, resume, payload.page_mode)
         if payload.page_mode == "one":
             resume = resume_tool.compact_builder_resume(resume)
-    data = await asyncio.to_thread(resume_tool.render_docx, resume, scale)
+    data = await asyncio.to_thread(resume_tool.render_docx, resume, scale,
+                                   builder_order=payload.page_mode is not None)
     return Response(
         content=data,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",

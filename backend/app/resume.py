@@ -704,6 +704,76 @@ def _project_action(fact: str) -> str:
     return re.sub(r"^Uses\b", "Used", fact, count=1, flags=re.I)
 
 
+_PROSE_PROJECT_LABEL = re.compile(
+    r"^(?:(?:first|second|third|final|another|other|personal|academic|side)\s+)?project(?:\s+\d+)?\s*:\s*",
+    re.I,
+)
+_PROSE_PROJECT_START = re.compile(r"^(?:i\s+)?(?:built|developed|created|designed|implemented)\b", re.I)
+_PROSE_PROJECT_BOUNDARY = re.compile(r"^(?:i\s+)?(?:built|developed|designed)\b", re.I)
+_PROSE_PROJECT_DETAIL = re.compile(
+    r"^(?:i\s+)?(?:added|trained|evaluated|recorded|retrieved|queried|measured|compared)\b", re.I,
+)
+_PROSE_TITLE_STOP = {"a", "an", "and", "for", "in", "of", "on", "the", "using", "with"}
+_PROSE_NEGATION = re.compile(r"\b(?:no|not|without|never|excluded|avoided|didn['’]t)\b", re.I)
+
+
+def _ground_prose_projects(projects: list[dict], source: str) -> dict:
+    """Recover project evidence from informal notes without trusting generated claims."""
+    if not projects:
+        return {}
+    blocks = {}
+    active = None
+    for statement in _source_statements(source):
+        label = _PROSE_PROJECT_LABEL.match(statement)
+        start = _PROSE_PROJECT_START.match(statement)
+        if label or start:
+            title_text = statement[(label or start).end():]
+            # Require the project identity before the tool/implementation clause.
+            title_text = re.split(r"\s+(?:using|with|via)\s+|[.!?](?=\s|$)", title_text, maxsplit=1, flags=re.I)[0]
+            title = _norm(title_text)
+            title_words = set(title.split())
+            matches = []
+            for project in projects:
+                name = _norm(project["name"])
+                words = set(name.split()) - _PROSE_TITLE_STOP
+                if (label and name in title) or (len(words) >= 2 and words <= title_words):
+                    matches.append(project)
+            if len(matches) == 1 and not NON_WORK_CLAIM.search(statement):
+                project = matches[0]
+                key = project["name"].casefold()
+                if key not in blocks:
+                    active = key
+                    blocks[key] = (project, [statement] if not label else [])
+                else:
+                    active = None
+                continue
+            if label or len(matches) > 1 or _PROSE_PROJECT_BOUNDARY.match(statement):
+                active = None
+                continue
+        action = re.sub(r"^i\s+", "", statement, count=1, flags=re.I)
+        if active is not None and (WORK_ACTION.match(action) or _PROSE_PROJECT_DETAIL.match(statement)):
+            if not NON_WORK_CLAIM.search(statement) and not _PROSE_NEGATION.match(action):
+                blocks[active][1].append(statement)
+        else:
+            active = None
+
+    verified = {}
+    for key, (project, facts) in blocks.items():
+        body = "\n".join(f"- {fact}" for fact in facts)
+        # Do not infer a tool from a disclaimer or a nearby unrelated project.
+        tool_evidence = "\n".join(fact for fact in facts if not _PROSE_NEGATION.search(fact))
+        project["tech"] = ", ".join(dict.fromkeys(
+            item.strip() for item in re.split(r"[,|]", project["tech"])
+            if item.strip() and contains_term(tool_evidence, item.strip())
+        ))
+        match = LIVE_LINK.search(body)
+        project["live_url"] = clean_live_url(match[1].rstrip(".,)")) if match else ""
+        project["bullets"] = _project_bullets(LIVE_LINK.sub("", body))
+        project["description"] = " ".join(project["bullets"])
+        verified[key] = project
+    return verified
+
+
 def ground_projects(draft: dict, source: str, *, preserve_source_bullets: bool = False) -> None:
     """Use only source text from the corresponding project for generated project bullets."""
     lines = source.splitlines()
@@ -762,6 +832,12 @@ def ground_projects(draft: dict, source: str, *, preserve_source_bullets: bool =
         project["bullets"] = bullets
         project["description"] = " ".join(bullets)
         verified[project["name"].casefold()] = project
+    if not anchors:
+        # When the source has no project headings, don't infer projects from other résumé sections.
+        end = next((i for i, line in enumerate(lines) if any(
+            heading.fullmatch(line) for heading in (RESUME_HEADING, EXPERIENCE_SECTION, SUMMARY_SECTION)
+        )), len(lines))
+        verified.update(_ground_prose_projects(draft["projects"], "\n".join(lines[:end])))
     selected = dict.fromkeys(p["name"].casefold() for p in draft["projects"])
     draft["projects"] = [verified[key] for key in selected if key in verified]
 
@@ -1206,7 +1282,7 @@ def _contact_lines(c: dict) -> tuple[list[str], list[str]]:
     return first, second
 
 
-def resume_to_text(r: dict) -> str:
+def resume_to_text(r: dict, *, builder_order: bool = False) -> str:
     """Plain-text version (used for copy, re-scoring and the ATS view)."""
     first, second = _contact_lines(r["contact"])
     lines = [r["name"].upper(), r["headline"], " | ".join(first), " | ".join(second), ""]
@@ -1257,7 +1333,11 @@ def resume_to_text(r: dict) -> str:
     if experienced:
         experience(); projects(); skills("TECHNICAL SKILLS"); education(); certificates("CERTIFICATES")
     else:
-        education(); projects(); skills("SKILLS"); experience()
+        education()
+        if builder_order:
+            skills("SKILLS"); experience(); projects()
+        else:
+            projects(); skills("SKILLS"); experience()
         if r["activities"]:
             lines.extend(["EXTRA-CURRICULAR ACTIVITIES", *[f"• {a['title']}" + (f" | {a['detail']}" if a["detail"] else "") for a in r["activities"]], ""])
         certificates("CERTIFICATIONS")
@@ -1326,7 +1406,7 @@ FIT_SCALES = (1.0, 0.96, 0.92, 0.88, 0.85, 0.82, 0.79, 0.76, 0.73)
 PDF_SPACING_LEVELS = (1.0, 0.85, 0.7, 0.55, 0.4, 0.25)
 
 
-def _pdf_once(r: dict, s: float, spacing: float = 0) -> tuple[bytes, int]:
+def _pdf_once(r: dict, s: float, spacing: float = 0, *, builder_order: bool = False) -> tuple[bytes, int]:
     from xml.sax.saxutils import escape
     from reportlab.lib import colors
     from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
@@ -1470,9 +1550,14 @@ def _pdf_once(r: dict, s: float, spacing: float = 0) -> tuple[bytes, int]:
         certificates_section()
     else:
         education_section()
-        projects_section()
-        skills_section()
-        experience_section()
+        if builder_order:
+            skills_section()
+            experience_section()
+            projects_section()
+        else:
+            projects_section()
+            skills_section()
+            experience_section()
         if r["activities"]:
             section("Extra-Curricular Activities")
             for a in r["activities"]:
@@ -1496,9 +1581,9 @@ def _pdf_once(r: dict, s: float, spacing: float = 0) -> tuple[bytes, int]:
     return buffer.getvalue(), pages["n"]
 
 
-def _space_single_page(resume: dict, scale: float, base_pdf: bytes) -> bytes:
+def _space_single_page(resume: dict, scale: float, base_pdf: bytes, *, builder_order: bool = False) -> bytes:
     for spacing in PDF_SPACING_LEVELS:
-        data, pages = _pdf_once(resume, scale, spacing)
+        data, pages = _pdf_once(resume, scale, spacing, builder_order=builder_order)
         if pages == 1:
             return data
     return base_pdf
@@ -1540,9 +1625,9 @@ def render_builder_pdf(resume: dict, page_mode: str) -> tuple[bytes, float, int]
     target = 2 if page_mode == "two" else 1
     scales = (1.0,) if page_mode == "auto" else (1.0, 0.96, 0.92, 0.88, 0.85, 8 / 9.6)
     for scale in scales:
-        data, pages = _pdf_once(resume, scale)
+        data, pages = _pdf_once(resume, scale, builder_order=True)
         if pages == 1:
-            return _space_single_page(resume, scale, data), scale, pages
+            return _space_single_page(resume, scale, data, builder_order=True), scale, pages
         if pages <= target:
             return data, scale, pages
     return data, scale, pages
@@ -1578,7 +1663,7 @@ def fit_generated_resume(draft: dict) -> tuple[float, bool]:
 
 # ---------- DOCX (same template, same fitted scale) ----------
 
-def render_docx(r: dict, scale: float | None = None) -> bytes:
+def render_docx(r: dict, scale: float | None = None, *, builder_order: bool = False) -> bytes:
     """Single-column, table-free Word file that mirrors the PDF layout."""
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
@@ -1754,9 +1839,14 @@ def render_docx(r: dict, scale: float | None = None) -> bytes:
         certificates_section()
     else:
         education_section()
-        projects_section()
-        skills_section()
-        experience_section()
+        if builder_order:
+            skills_section()
+            experience_section()
+            projects_section()
+        else:
+            projects_section()
+            skills_section()
+            experience_section()
         if r["activities"]:
             heading("Extra-Curricular Activities")
             for a in r["activities"]:

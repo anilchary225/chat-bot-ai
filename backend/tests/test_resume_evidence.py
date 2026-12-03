@@ -346,6 +346,61 @@ Python, MongoDB
         self.assertNotIn("AWS", " ".join(bullets))
         self.assertNotIn("Pandas", " ".join(bullets))
 
+    def test_unstructured_projects_retain_only_their_source_evidence(self):
+        source = (
+            "Fictional Candidate | B.Tech AI, 2025. Built a CI Failure Triage demo with Python, FastAPI, LangGraph, and Git. "
+            "Implemented retrieval of past test failures using embeddings in pgvector/PostgreSQL; "
+            "wrote SQL queries to fetch test runs. Created a 40-case labeled evaluation set and recorded error types "
+            "(no accuracy figure). Added pytest integration tests and trained a scikit-learn baseline for failure labels. "
+            "Second project: static event website."
+        )
+        draft = resume.clean_resume({"projects": [
+            {"name": "CI Failure Triage Demo", "tech": "Python | LangGraph | pgvector | Docker",
+             "bullets": ["Improved accuracy by 40%."]},
+            {"name": "Static Event Website", "tech": "Python", "bullets": ["Built it in Python."]},
+        ]})
+        resume.ground_projects(draft, source)
+        triage, website = draft["projects"]
+        self.assertEqual(triage["tech"], "Python, LangGraph, pgvector")
+        self.assertIn("40-case", triage["description"])
+        self.assertNotIn("40%", triage["description"])
+        self.assertEqual(website["tech"], "")
+        self.assertEqual(website["bullets"], [])
+
+    def test_unstructured_projects_handle_reordered_names_without_borrowing_skills(self):
+        source = (
+            "Fictional Candidate | B.Tech AI, 2025. Built a FastAPI inventory endpoint using Python and SQLite; "
+            "wrote SQL queries, used Git, and tested validation and missing-item cases manually with Postman. "
+            "Built React search and filters for a campus-events site. "
+            "No LLM, agent framework, vector database, ML training, or QA automation was used."
+        )
+        draft = resume.clean_resume({"projects": [
+            {"name": "FastAPI Inventory Endpoint", "tech": "Python, SQLite, Postman, React"},
+            {"name": "Campus-Events Search and Filters", "tech": "React | Postman | LangGraph"},
+            {"name": "LangGraph AI Agent", "tech": "LangGraph"},
+        ]})
+        resume.ground_projects(draft, source)
+        api, site = draft["projects"]
+        self.assertEqual(api["tech"], "Python, SQLite, Postman")
+        self.assertIn("manually with Postman", api["description"])
+        self.assertNotIn("React", api["description"])
+        self.assertEqual(site["tech"], "React")
+        self.assertNotIn("LangGraph", site["description"])
+
+    def test_unstructured_project_stops_at_an_unmatched_project_or_other_section(self):
+        source = (
+            "Built a Campus Events Site with React. Built a separate API using Django. "
+            "Tested the API with Postman.\nSKILLS\nPython. Built a Search Demo with Python."
+        )
+        draft = resume.clean_resume({"projects": [
+            {"name": "Campus Events Site", "tech": "React, Django, Postman"},
+            {"name": "Search Demo", "tech": "Python"},
+        ]})
+        resume.ground_projects(draft, source)
+        self.assertEqual(len(draft["projects"]), 1)
+        self.assertEqual(draft["projects"][0]["tech"], "React")
+        self.assertNotIn("Postman", draft["projects"][0]["description"])
+
     def test_a_skill_heading_cannot_be_used_as_a_project(self):
         draft = resume.clean_resume({"projects": [{"name": "Python", "description": "Built a service."}]})
         resume.ground_projects(draft, "SKILLS\nPython\nEDUCATION\nCompleted a degree.")
