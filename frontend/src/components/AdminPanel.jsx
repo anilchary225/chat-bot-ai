@@ -387,6 +387,22 @@ function PlanCountdown({ expiresAt, clock }) {
   return <strong role="timer">{days}d {format(hours)}:{format(minutes)}:{format(seconds % 60)}</strong>;
 }
 
+export function AwsConfiguredModels({ models }) {
+  if (!Array.isArray(models)) return null;
+  return (
+    <div>
+      <div className="ag-panel-head"><div><h3>AWS models in Zenoxi</h3><p>Configured for this backend. AWS credits above are account-wide, not model-specific.</p></div></div>
+      {models.length === 0 ? <p className="adm-note">No Bedrock model configured on this backend.</p> :
+        <dl className="ld-fields">
+          {models.map((model) => <div className="wide" key={model.id + model.used_for}>
+            <dt>{model.used_for}</dt>
+            <dd style={{ overflowWrap: "anywhere" }}>{model.name}{model.name !== model.id && " · " + model.id}{model.region && " · " + model.region}</dd>
+          </div>)}
+        </dl>}
+    </div>
+  );
+}
+
 function AwsFreeTierTab({ apiBase }) {
   const [plan, setPlan] = useState(null);
   const [error, setError] = useState("");
@@ -423,6 +439,7 @@ function AwsFreeTierTab({ apiBase }) {
         <p className="adm-note">{error || (plan.source === "unavailable"
           ? "AWS billing is unavailable. Check the EC2 instance role or open AWS Billing."
           : "AWS billing is not connected. Enable live billing on EC2 or configure a manual snapshot.")}</p>
+        <AwsConfiguredModels models={plan?.models} />
       </section>
     );
   }
@@ -461,11 +478,68 @@ function AwsFreeTierTab({ apiBase }) {
           <small>The Free plan can end sooner if credits run out.</small>
         </div>
       </div>
+      <AwsConfiguredModels models={plan.models} />
     </section>
   );
 }
 
 // ---------------------------------------------------------------- system
+
+const openRouterUsd = new Intl.NumberFormat("en-US", {
+  style: "currency", currency: "USD", maximumFractionDigits: 6,
+});
+const formatOpenRouterUsd = (amount) => typeof amount === "number" && Number.isFinite(amount)
+  ? openRouterUsd.format(amount) : "—";
+
+export function OpenRouterUsageCard({ data, error }) {
+  const info = data?.source === "unconfigured"
+    ? "No shared OpenRouter API keys configured on this backend."
+    : data?.source === "custom_endpoint"
+      ? "Live usage is unavailable for this backend’s custom provider URL."
+      : "";
+  return (
+    <section className="ag-panel" aria-label="OpenRouter usage">
+      <div className="ag-panel-head">
+        <div><h3>OpenRouter usage</h3><p>{data?.model || "Shared API keys"}{data?.checked_at && " · refreshed " + ago(data.checked_at)}</p></div>
+      </div>
+      {!data && !error ? <Loading /> : error || info ? <p className="adm-note" role="status">{error || info}</p> :
+        <div className="adm-stats">
+          {data.keys.map((key) => (
+            <article key={key.slot} className="adm-stat" aria-label={key.slot + " OpenRouter key"}>
+              <span className="adm-icon"><KeyRound size={18} /></span>
+              <h4>{key.slot} key</h4>
+              {key.status !== "ok" ? <small>Usage unavailable for this key.</small> : <>
+                <small>{key.is_free_tier === true ? "Free-tier key" : key.is_free_tier === false ? "Standard key" : "Tier not reported"}</small>
+                <dl className="ld-fields">
+                  <div><dt>Today</dt><dd>{formatOpenRouterUsd(key.usage_daily)}</dd></div>
+                  <div><dt>This week</dt><dd>{formatOpenRouterUsd(key.usage_weekly)}</dd></div>
+                  <div><dt>This month</dt><dd>{formatOpenRouterUsd(key.usage_monthly)}</dd></div>
+                  <div><dt>All-time</dt><dd>{formatOpenRouterUsd(key.usage)}</dd></div>
+                  <div><dt>Key spend cap</dt><dd>{key.limit == null ? "Not set" : formatOpenRouterUsd(key.limit)}</dd></div>
+                  <div><dt>Cap remaining</dt><dd>{formatOpenRouterUsd(key.limit_remaining)}{key.limit_reset && " · " + key.limit_reset + " reset"}</dd></div>
+                </dl>
+              </>}
+            </article>
+          ))}
+        </div>
+      }
+      <p className="adm-note">USD spend per shared key, not the account balance or remaining free requests. Agents’ own keys are excluded.</p>
+    </section>
+  );
+}
+
+function OpenRouterUsage({ apiBase }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    call(apiBase, "/api/admin/openrouter-usage", { signal: controller.signal, cache: "no-store" })
+      .then((result) => { if (!controller.signal.aborted) setData(result); })
+      .catch(() => { if (!controller.signal.aborted) setError("Could not load OpenRouter usage. Refresh to try again."); });
+    return () => controller.abort();
+  }, [apiBase]);
+  return <OpenRouterUsageCard data={data} error={error} />;
+}
 
 function SystemTab({ apiBase, onError }) {
   const [s, setS] = useState(null);
@@ -483,6 +557,7 @@ function SystemTab({ apiBase, onError }) {
   if (!s) return <Loading />;
   return (
     <div className="adm-sys">
+      <OpenRouterUsage apiBase={apiBase} />
       <div className="ag-panel">
         <div className="ag-panel-head"><div><h3>Services</h3><p>What's configured on the server (values are never shown).</p></div></div>
         <ul className="adm-checks">{s.checks.map((c) => (

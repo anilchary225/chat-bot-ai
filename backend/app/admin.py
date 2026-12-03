@@ -9,6 +9,7 @@
   POST   /api/admin/agents/{id}/status        {disabled}
   GET    /api/admin/emails?status=            platform email log
   GET    /api/admin/aws-free-tier             AWS credits and expiry
+  GET    /api/admin/openrouter-usage          shared OpenRouter key spend and limits
   GET    /api/admin/system                    configuration health, scheduled jobs
   POST   /api/admin/jobs/run                  run due reports and follow-ups now
 """
@@ -16,13 +17,14 @@ import logging
 import re
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 
 from .agents import AdminStatus, admin_user, aware, is_admin, now, oid
 from .aws_free_tier import free_tier_status
 from .config import settings
 from .db import get_db
+from .openrouter_usage import configured_openrouter_keys, openrouter_usage_status
 from .site_metrics import daily_site_totals, site_totals
 
 logger = logging.getLogger("zenoxi.admin")
@@ -284,7 +286,20 @@ async def emails(status: str | None = Query(None, pattern="^(sent|logged|failed|
 
 @admin_router.get("/aws-free-tier")
 async def aws_free_tier(user: dict = Depends(admin_user)):
-    return await free_tier_status()
+    models = []
+    for model_id, usage in ((settings.resume_bedrock_model_id, "Résumé generation"),
+                            (settings.bedrock_model_id, "Default chat and website-agent routing")):
+        if model_id.strip():
+            model_id = model_id.strip()
+            name = "Amazon Ergo 1.0" if model_id.removeprefix("global.").removeprefix("us.") == "amazon.ergo-1.0" else model_id
+            models.append({"name": name, "id": model_id, "used_for": usage, "region": settings.aws_region})
+    return {**await free_tier_status(), "models": models}
+
+
+@admin_router.get("/openrouter-usage")
+async def openrouter_usage(response: Response, user: dict = Depends(admin_user)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return await openrouter_usage_status()
 
 
 @admin_router.get("/system")
@@ -293,7 +308,7 @@ async def system(user: dict = Depends(admin_user)):
     jobs = await db.system_status.find_one({"_id": "jobs"}) or {}
     mail = "brevo" if settings.brevo_api_key else "smtp" if settings.smtp_host else None
     checks = [
-        {"name": "AI (OpenRouter)", "ok": bool(settings.openrouter_api_key), "detail": settings.openrouter_model},
+        {"name": "AI (OpenRouter)", "ok": bool(configured_openrouter_keys()), "detail": settings.openrouter_model},
         {"name": "Email", "ok": bool(mail), "detail": f"{mail} · from {settings.mail_from or 'not set'}" if mail else "Not configured: codes and emails are only logged"},
         {"name": "Sign-in secret", "ok": bool(settings.auth_secret), "detail": "AUTH_SECRET set" if settings.auth_secret else "AUTH_SECRET missing"},
         {"name": "Google sign-in", "ok": bool(settings.google_client_id), "detail": "Configured" if settings.google_client_id else "Not configured"},
