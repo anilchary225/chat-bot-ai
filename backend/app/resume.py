@@ -192,7 +192,21 @@ ROLE_SIGNALS = (
 )
 
 
-def suggest_roles(source: str) -> list[dict]:
+def suggest_roles(source: str, job_description: str = "") -> list[dict]:
+    if job_description.strip():
+        for line in job_description.splitlines():
+            label = re.match(r"^(?:job title|position|target role|role)\s*:\s*(.+)$",
+                             line.strip().strip("*# "), re.I)
+            if label:
+                role = label[1].strip("* ").strip()
+                link = re.fullmatch(r"\[([^\]]+)\]\([^)]*\)", role)
+                role = link[1] if link else role
+                if len(role) <= 100 and not re.search(r"[!?]|\.\s", role):
+                    return [{"title": role, "signals": ["From the job description"]}]
+        headings = {line.strip().strip("*# ").casefold() for line in job_description.splitlines()}
+        return [{"title": title, "signals": ["From the job description"]}
+                for title, _ in ROLE_SIGNALS if title.casefold() in headings]
+
     normalized = _norm(source)
     tokens = {re.sub(r"[^a-z0-9+#]", "", token.lower()) for token in _tokens(source)}
     ranked = []
@@ -356,7 +370,7 @@ def _checks(text: str) -> list[dict]:
         name for name, pattern in SECTION_PATTERNS.items()
         if any(re.fullmatch(rf"(?i)[#\s]*({pattern})[\s:]*", l) for l in lines)
     ]
-    bullets = sum(1 for l in lines if re.match(r"^([-•*▪●◦]|\d+[.)])\s", l))
+    bullets = sum(1 for l in lines if re.match(r"^([-–—•*▪●◦]|\d+[.)])\s", l))
     # Bullet lines with a number in them (35%, 40,000 users, $2M, 3x) count as measurable results.
     metrics = sum(1 for l in lines if re.match(r"^([-•*▪●◦]|\d+[.)])\s", l) and re.search(r"\d", l))
     return [
@@ -496,8 +510,8 @@ def tailor_messages(resume_text: str, jd_text: str, analysis: dict, candidate_ty
         "(e.g. a resume saying 'ReactJS' may say 'React'; a skill implied by listed work may be named).\n"
         "- Keep any job skills flagged as missing evidence out of the resume, even if they appear in a skills list. "
         "You may mention them in 'suggestions'. Never turn a technology mention into an accomplishment.\n"
-        "- Return project names, technologies and role details from the source. The application picks up to five "
-        "short bullets per entry from the source and builds the summary from supported facts. "
+        "- Return exact project names, technologies, employers, role titles, dates and certificate names from the source. "
+        "The application keeps source bullets and builds the summary from supported facts. "
         "Retain the relevant material so the page can be filled with verified details.\n"
         "- Describe each documented project problem or purpose, the candidate's implementation or fix, "
         "and the observed outcome. Only link an outcome to a fix when the source establishes that connection.\n"
@@ -580,9 +594,9 @@ def _list(value) -> list:
 
 MAX_RESUME_BULLETS = 5
 SOURCE_BULLET = re.compile(r"^\s*(?:[-•*▪●\x7f]|\d+[.)])\s+", re.M)
-PROJECT_SECTION = re.compile(r"^\s*#*\s*(?:(?:academic|personal|selected|technical) )?projects\s*:?\s*$", re.I)
+PROJECT_SECTION = re.compile(r"^\s*#*\s*(?:(?:academic|personal|selected|technical) )?(?:projects|project work|project experience|project details)\s*:?\s*$", re.I)
 PROJECT_HEADER = re.compile(r"^[^\s•*\x7f-].{0,149}\s(?:\||(?:Tech(?:nologies)?|Tech stack)\s*:)", re.I)
-EXPERIENCE_SECTION = re.compile(r"^\s*#*\s*(?:(?:professional|work|employment|internship)\s+)?(?:experience|employment|internships|work history)\s*:?\s*$", re.I)
+EXPERIENCE_SECTION = re.compile(r"^\s*#*\s*(?:(?:professional|relevant|work|employment|internship)\s+)?(?:experience|employment|internships|work history)\s*:?\s*$", re.I)
 SUMMARY_SECTION = re.compile(r"^\s*#*\s*(?:professional\s+summary|career\s+objective|summary|objective|profile)\s*:?\s*$", re.I)
 DEGREE_IN_SUMMARY = re.compile(
     r"\b(?:[bm]\s*\.?\s*tech|[bm]\.\s*(?:sc|e|com|ca)|bachelor(?:'s|’s)?|master(?:'s|’s)?|ph\.?d|degree)\b", re.I
@@ -623,14 +637,14 @@ def _explicit_source_bullets(text: str) -> list[str]:
     ))
 
 
-def _short_source_statements(text: str) -> list[str]:
+def _short_source_statements(text: str, max_words: int = 28) -> list[str]:
     statements = []
     for statement in _source_statements(text):
         statement = re.sub(rf"^(?:key features|features|description|{PROJECT_DETAIL_LABEL})\s*:\s*", "", statement, flags=re.I)
         statement = re.sub(r"^[^.!?–—]{1,55}\s+[–—]\s+(?=[A-Z])", "", statement)
         if NON_WORK_CLAIM.search(statement):
             continue
-        if len(statement.split()) <= 28:
+        if len(statement.split()) <= max_words:
             if len(statement.split()) >= 2:
                 statements.append(statement)
             continue
@@ -642,7 +656,7 @@ def _short_source_statements(text: str) -> list[str]:
                 clauses.append(statement[start:separator.start()])
                 start = separator.end()
         clauses.append(statement[start:])
-        statements.extend(clause for clause in clauses if 2 <= len(clause.split()) <= 28)
+        statements.extend(clause for clause in clauses if 2 <= len(clause.split()) <= max_words)
     return list(dict.fromkeys(statements))
 
 
@@ -657,14 +671,14 @@ def clean_live_url(value: str) -> str:
         return ""
 
 
-def _project_bullets(body: str) -> list[str]:
+def _project_bullets(body: str, *, max_words: int = 28) -> list[str]:
     body = re.sub(rf"\n(?=\s*{PROJECT_DETAIL_LABEL}\s*:)", "\n- ", body, flags=re.I)
     groups = {"problem": [], "action": [], "outcome": []}
     explicit = {}
     seen = set()
     for statement in _source_statements(body):
         label = re.match(rf"^{PROJECT_DETAIL_LABEL}\s*:", statement, re.I)
-        for source_fact in _short_source_statements(statement):
+        for source_fact in _short_source_statements(statement, max_words):
             fact = _project_action(source_fact)
             key = _norm(fact)
             if key in seen or PROJECT_PLACEHOLDER.search(fact):
@@ -702,6 +716,34 @@ def _project_action(fact: str) -> str:
     if re.fullmatch(r"Conducted thorough model evaluation to ensure robust results\.?", fact, re.I):
         return "Evaluated the model's predictions."
     return re.sub(r"^Uses\b", "Used", fact, count=1, flags=re.I)
+
+
+def project_optimization(details: str) -> dict:
+    """Build editable bullets and follow-up questions using the submitted project details."""
+    details = re.sub(r"([,;]\s+|\band\s+)I\s+(?=[A-Za-z])", r"\1", details)
+    bullets = _project_bullets(details, max_words=45)
+    if not bullets:
+        bullets = [line for line in _source_statements(details)
+                   if WORK_ACTION.search(line) and not NON_WORK_CLAIM.search(line)
+                   and not PROJECT_PLACEHOLDER.search(line)][:MAX_RESUME_BULLETS]
+    polished = []
+    for fact in bullets:
+        fact = re.sub(r"^I\s+(?=\w)", "", fact)
+        fact = fact[0].upper() + fact[1:]
+        polished.append(fact if fact.endswith((".", "!", "?")) else f"{fact}.")
+
+    prompts = []
+    if not any(PROJECT_CONTEXT.search(bullet) or re.search(r"\b(?:so that|to help|for users)\b", bullet, re.I)
+               for bullet in polished):
+        prompts.append("Who used this project, and what problem did it solve?")
+    if not any(re.search(r"\b(?:test(?:ed|ing|s)?|validat\w*|debug\w*)\b", bullet, re.I) for bullet in polished):
+        prompts.append("What did you test, validate, or fix?")
+    if not any(PROJECT_RESULT.search(bullet) or RESULT_METRIC.search(bullet) for bullet in polished):
+        prompts.append("What changed after your work? Add a result you observed or measured.")
+
+    tools = [skill for bullet in polished if WORK_ACTION.search(bullet)
+             for group in _skill_groups(bullet, explicit=False) for skill in group]
+    return {"bullets": polished, "prompts": prompts, "tools": list(dict.fromkeys(tools))}
 
 
 _PROSE_PROJECT_LABEL = re.compile(
@@ -783,6 +825,26 @@ def ground_projects(draft: dict, source: str, *, preserve_source_bullets: bool =
             heading.fullmatch(lines[i]) for heading in (RESUME_HEADING, EXPERIENCE_SECTION, SUMMARY_SECTION)
         )), len(lines))
         lines = lines[section_start:end]
+        if preserve_source_bullets:
+            projects = draft["projects"]
+            for index, line in enumerate(lines):
+                heading = line.strip().lstrip("#").strip()
+                if SOURCE_BULLET.match(heading):
+                    continue
+                name, separator, tech = heading.partition("|")
+                name = name.strip()
+                next_line = lines[index + 1].strip() if index + 1 < len(lines) else ""
+                labeled_stack = re.match(r"^(?:tech(?:nologies)?|tech stack)\s*:\s*(.+)$", next_line, re.I)
+                explicit_header = bool(separator and PROJECT_HEADER.match(heading))
+                if not explicit_header and not (labeled_stack and heading and len(heading) <= 120 and ":" not in heading):
+                    continue
+                if labeled_stack and not explicit_header:
+                    tech = labeled_stack[1]
+                if name and not any(
+                    _norm(item["name"]) == _norm(name) or _norm(name).startswith(_norm(item["name"]) + " ")
+                    for item in projects
+                ):
+                    projects.append({"name": name, "tech": tech.strip(), "bullets": [], "live_url": ""})
 
     anchors = {}
     boundaries = {
@@ -945,14 +1007,20 @@ def ground_experience(draft: dict, source: str, *, preserve_source_bullets: bool
             stripped = line.strip()
             if SOURCE_BULLET.match(line):
                 body.append(line)
+            elif not stripped and preserve_source_bullets:
+                continue
             elif body and (not stripped or re.match(r"^(?:[A-Z][a-z]{2,8}\s+)?\d{4}\b", stripped)
                            or re.fullmatch(r"[\w /&+-]{2,80}(?: Intern| Engineer| Developer| Analyst| Manager)", stripped, re.I)):
                 break
-            elif body or WORK_ACTION.match(stripped):
+            elif body or WORK_ACTION.match(stripped) or (
+                preserve_source_bullets and WORK_ACTION.search(stripped)
+            ):
                 body.append(line)
         body_text = "\n".join(body)
         bullets = _explicit_source_bullets(body_text) if preserve_source_bullets else []
-        job["bullets"] = bullets or _short_source_statements(body_text)[:MAX_RESUME_BULLETS]
+        job["bullets"] = bullets or (
+            _source_statements(body_text) if preserve_source_bullets else _short_source_statements(body_text)[:MAX_RESUME_BULLETS]
+        )
         verified.add(id(job))
     draft["experience"] = [job for job in draft["experience"] if id(job) in verified]
 
@@ -976,6 +1044,73 @@ def restore_builder_certifications(draft: dict, source: str) -> None:
     draft["certifications"] = [
         cert for cert in draft["certifications"] if contains_term(source, cert["name"])
     ]
+
+
+def ground_tailoring_details(draft: dict, source: str) -> None:
+    """Preserve source lists and discard generated metadata absent from the upload."""
+    ground_projects(draft, source, preserve_source_bullets=True)
+    ground_experience(draft, source, preserve_source_bullets=True)
+    restore_builder_certifications(draft, source)
+    factual_source = re.sub(r"\s+", " ", source).casefold()
+    month = re.compile(r"\b(jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)[a-z]* (?=\d{4}\b)")
+    date_source = month.sub(r"\1 ", factual_source)
+
+    def present(value):
+        return not value or re.sub(r"\s+", " ", value).casefold() in factual_source
+
+    for field in ("name", "headline"):
+        if not present(draft[field]):
+            draft[field] = ""
+    for field, value in draft["contact"].items():
+        if not present(re.sub(r"^https?://", "", value, flags=re.I).rstrip("/")):
+            draft["contact"][field] = ""
+    for section, fields in {
+        "experience": ("location", "start", "end"),
+        "education": ("degree", "location", "start", "end", "score"),
+        "certifications": ("issuer",),
+    }.items():
+        for entry in draft[section]:
+            for field in fields:
+                value = entry[field]
+                date_present = field in ("start", "end") and month.sub(r"\1 ", value.casefold()) in date_source
+                if not present(value) and not date_present:
+                    entry[field] = ""
+    draft["activities"] = [entry for entry in draft["activities"]
+                           if present(entry["title"]) and present(entry["detail"])]
+    draft["personal"] = [entry for entry in draft["personal"] if present(entry["value"])]
+
+
+def tailoring_required_skills(source: str, jd: str, project_notes: str = "") -> list[dict]:
+    choices = {}
+    for requirement in job_requirements(jd):
+        if requirement["priority"] != "required":
+            continue
+        for skill in requirement["options"]:
+            evidence = _requirement_evidence(source, [{"options": [skill], "priority": "required",
+                                                     "explicit": True}], project_notes)[0]
+            choices[skill.casefold()] = {"skill": skill, "supported": evidence["status"] == "covered"}
+    return list(choices.values())
+
+
+def apply_tailoring_skills(draft: dict, choices: list[dict], selected: list[str]) -> None:
+    """Edit the Skills section independently of the candidate's work history."""
+    enabled = {skill.casefold() for skill in selected}
+    off = {_norm(alias) for choice in choices if choice["skill"].casefold() not in enabled
+           for alias in job_skill_terms(choice["skill"])}
+    draft["skills"] = [
+        {**group, "items": [skill for skill in group["items"] if _norm(skill) not in off]}
+        for group in draft["skills"]
+    ]
+    draft["skills"] = [group for group in draft["skills"] if group["items"]]
+    listed = {_norm(skill) for group in draft["skills"] for skill in group["items"]}
+    added = []
+    for choice in choices:
+        skill = choice["skill"]
+        if skill.casefold() in enabled and not any(_norm(alias) in listed for alias in job_skill_terms(skill)):
+            added.append(skill)
+            listed.add(_norm(skill))
+    if added:
+        draft["skills"].append({"group": "Job-related skills", "items": added})
 
 
 SUMMARY_ACTIONS = {
@@ -1618,16 +1753,16 @@ def compact_builder_resume(resume: dict) -> dict:
     }
 
 
-def render_builder_pdf(resume: dict, page_mode: str) -> tuple[bytes, float, int]:
+def render_builder_pdf(resume: dict, page_mode: str, *, builder_order: bool = True) -> tuple[bytes, float, int]:
     """Use normal size for the initial preview and fit only after a page choice."""
     if page_mode == "one":
         resume = compact_builder_resume(resume)
     target = 2 if page_mode == "two" else 1
     scales = (1.0,) if page_mode == "auto" else (1.0, 0.96, 0.92, 0.88, 0.85, 8 / 9.6)
     for scale in scales:
-        data, pages = _pdf_once(resume, scale, builder_order=True)
+        data, pages = _pdf_once(resume, scale, builder_order=builder_order)
         if pages == 1:
-            return _space_single_page(resume, scale, data, builder_order=True), scale, pages
+            return _space_single_page(resume, scale, data, builder_order=builder_order), scale, pages
         if pages <= target:
             return data, scale, pages
     return data, scale, pages

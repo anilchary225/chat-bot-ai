@@ -159,7 +159,7 @@ function ResumePaper({ resume, layout }) {
     >
       {layout && (
         <span className={`rp-fit ${layout.one_page ? "ok" : "warn"}`}>
-          {layout.one_page ? `Fits on 1 page${layout.scale < 1 ? ` · scaled to ${Math.round(layout.scale * 100)}%` : ""}` : "Longer than 1 page: trim some text"}
+          {layout.one_page ? `Fits on 1 page${layout.scale < 1 ? ` · scaled to ${Math.round(layout.scale * 100)}%` : ""}` : `${layout.pages || "Multiple"} pages to preserve your content`}
         </span>
       )}
       <header>
@@ -246,6 +246,7 @@ export default function ResumeTool({ api }) {
   const [copied, setCopied] = useState(false);
   const [over, setOver] = useState(false);
   const [downloading, setDownloading] = useState("");
+  const [updatingSkills, setUpdatingSkills] = useState(false);
   const fileRef = useRef(null);
   const resultsRef = useRef(null);
 
@@ -284,6 +285,7 @@ export default function ResumeTool({ api }) {
       try {
         const form = new FormData();
         form.append(mode === "file" ? "file" : "resume_text", resumeInput);
+        form.append("job_description", jd.trim());
         const response = await fetch(`${api}/api/resume/roles`, {
           method: "POST", body: form, signal: controller.signal,
         });
@@ -295,12 +297,12 @@ export default function ResumeTool({ api }) {
       } catch {
         if (!controller.signal.aborted) setRoleStatus("error");
       }
-    }, mode === "paste" ? 550 : 0);
+    }, mode === "paste" || jd.trim() ? 550 : 0);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [api, hasResume, mode, resumeInput]);
+  }, [api, hasResume, mode, resumeInput, jd]);
 
   const pickFile = (f) => {
     if (!f) return;
@@ -394,13 +396,44 @@ export default function ResumeTool({ api }) {
     }
   };
 
+  const toggleRequiredSkill = async (skill) => {
+    if (updatingSkills || !result?.base_resume) return;
+    const selected = new Set(result.selected_skills);
+    if (selected.has(skill)) selected.delete(skill);
+    else selected.add(skill);
+    setUpdatingSkills(true);
+    setError("");
+    try {
+      const response = await fetch(`${api}/api/resume/tailor-review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          resume: result.base_resume,
+          job_description: analyzedInputs.jd,
+          selected_skills: [...selected],
+        }),
+      });
+      if (!response.ok) throw new Error("Couldn't update the required skills. Try again.");
+      const update = await response.json();
+      setResult((current) => current === result ? {
+        ...current, ...update, selected_skills: [...selected],
+        after: { ...update.after, evidence: current.after.evidence },
+      } : current);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUpdatingSkills(false);
+    }
+  };
+
   const download = async (format) => {
+    if (updatingSkills) return;
     setDownloading(format);
     try {
       const res = await fetch(`${api}/api/resume/${format}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ resume: result.resume })
+        body: JSON.stringify({ resume: result.resume, tailored: true })
       });
       if (!res.ok) throw new Error();
       const blob = await res.blob();
@@ -533,10 +566,10 @@ export default function ResumeTool({ api }) {
         <input id="resume-target-role" className="rt-text" maxLength={100} value={targetRole}
           onChange={(event) => setTargetRole(event.target.value)} placeholder="e.g. Full Stack Developer" />
         <p role="status">
-          {roleStatus === "loading" ? "Finding roles from your resume…"
-            : roleStatus === "empty" ? "No clear role suggestions yet. You can enter your own target."
+          {roleStatus === "loading" ? (jd.trim() ? "Checking the job description for a title…" : "Finding roles from your resume…")
+            : roleStatus === "empty" ? (jd.trim() ? "Enter the target job title if the posting doesn’t name it clearly." : "No clear role suggestions yet. You can enter your own target.")
             : roleStatus === "error" ? "Role suggestions are unavailable. You can still enter a target role."
-            : roleSuggestions.length > 0 ? "Suggested roles based on skills in your resume"
+            : roleSuggestions.length > 0 ? (jd.trim() ? "Target role from the job description" : "Suggested roles based on skills in your resume")
             : "The selected role appears in your professional summary."}
         </p>
         {roleSuggestions.length > 0 && (
@@ -651,13 +684,13 @@ export default function ResumeTool({ api }) {
                 <p>No job description was used, so this result has no job-match score. Add a job description to check role-specific keyword coverage.</p>
                 <p className="rt-note">Use “Clear resume data” to remove the uploaded or pasted resume and generated draft from this page. A PDF you downloaded stays in your device’s downloads.</p>
                 <div className="rt-download">
-                  <motion.button type="button" className="rt-primary" onClick={() => download("pdf")} disabled={!!downloading} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
+                  <motion.button type="button" className="rt-primary" onClick={() => download("pdf")} disabled={!!downloading || updatingSkills} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
                     {downloading === "pdf" ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />} Download PDF
                   </motion.button>
-                  <button type="button" className="rt-ghost" onClick={() => download("docx")} disabled={!!downloading}>
+                  <button type="button" className="rt-ghost" onClick={() => download("docx")} disabled={!!downloading || updatingSkills}>
                     {downloading === "docx" ? <LoaderCircle size={15} className="spin" /> : <FileText size={15} />} Word (.docx)
                   </button>
-                  <button type="button" className="rt-ghost" onClick={copyText}>{copied ? <Check size={15} /> : <Copy size={15} />} {copied ? "Copied" : "Copy text"}</button>
+                  <button type="button" className="rt-ghost" disabled={updatingSkills} onClick={copyText}>{copied ? <Check size={15} /> : <Copy size={15} />} {copied ? "Copied" : "Copy text"}</button>
                   <button type="button" className="rt-ghost" onClick={reset}><Trash2 size={15} /> Clear resume data</button>
                 </div>
               </div>
@@ -669,19 +702,38 @@ export default function ResumeTool({ api }) {
                 <h2>Your tailored resume is ready</h2>
                 <p>Keywords {result.before.keyword_score}% → {result.after.keyword_score}% · Format {result.before.format_score}% → {result.after.format_score}%</p>
                 <div className="rt-download">
-                  <motion.button type="button" className="rt-primary" onClick={() => download("pdf")} disabled={!!downloading} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
+                  <motion.button type="button" className="rt-primary" onClick={() => download("pdf")} disabled={!!downloading || updatingSkills} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
                     {downloading === "pdf" ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />} Download PDF
                   </motion.button>
-                  <button type="button" className="rt-ghost" onClick={() => download("docx")} disabled={!!downloading}>
+                  <button type="button" className="rt-ghost" onClick={() => download("docx")} disabled={!!downloading || updatingSkills}>
                     {downloading === "docx" ? <LoaderCircle size={15} className="spin" /> : <FileText size={15} />} Word (.docx)
                   </button>
-                  <button type="button" className="rt-ghost" onClick={copyText}>{copied ? <Check size={15} /> : <Copy size={15} />} {copied ? "Copied" : "Copy text"}</button>
+                  <button type="button" className="rt-ghost" disabled={updatingSkills} onClick={copyText}>{copied ? <Check size={15} /> : <Copy size={15} />} {copied ? "Copied" : "Copy text"}</button>
                   <button type="button" className="rt-ghost" onClick={() => setStage("analyzed")}><RotateCcw size={15} /> Back</button>
                   <button type="button" className="rt-ghost" onClick={reset}><Trash2 size={15} /> Clear resume data</button>
                 </div>
               </div>
             </div>}
 
+            {!!result.required_skills?.length && <section className="rt-evidence">
+              <h3>Required skills to include in your resume</h3>
+              <p>Skills backed by your work start on. Turn on any other skill only if you have used it.
+                These controls update the Skills section and leave your project and work descriptions intact.</p>
+              <p>If a skill still appears in your experience or projects, the ATS estimate may stay the same when you turn it off.</p>
+              <ul aria-busy={updatingSkills}>
+                {result.required_skills.map(({ skill, supported }) => {
+                  const enabled = result.selected_skills.includes(skill);
+                  return <li className="rt-evidence-heading" key={skill}>
+                    <span>{skill} · {supported ? "Supported by your resume" : "Confirm before including"}</span>
+                    <button className="rb-skill-toggle" type="button" disabled={updatingSkills || !!downloading}
+                      aria-pressed={enabled} aria-label={`Include ${skill} in Skills`}
+                      onClick={() => toggleRequiredSkill(skill)}>
+                      {enabled ? "Included" : supported ? "Off" : "I’ve used this skill"}
+                    </button>
+                  </li>;
+                })}
+              </ul>
+            </section>}
             <RequiredSkillProjection analysis={result.after} />
             <RequirementEvidence evidence={result.after?.evidence} />
             <div className="rt-two">
@@ -704,6 +756,10 @@ export default function ResumeTool({ api }) {
               )}
             </div>
 
+            {result.after && resumeText && <details className="rt-panel">
+              <summary>Compare with original resume text</summary>
+              <p style={{ whiteSpace: "pre-wrap" }}>{resumeText}</p>
+            </details>}
             <ResumePaper resume={result.resume} layout={result.layout} />
             <ProjectDemos projects={result.resume.projects} />
           </motion.section>

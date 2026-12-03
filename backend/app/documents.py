@@ -87,12 +87,19 @@ def _docx(data: bytes) -> str:
         if not text:
             continue
         style = (paragraph.style.name or "").lower() if paragraph.style is not None else ""
-        parts.append(f"## {text}" if style.startswith("heading") else text)
+        properties = paragraph._p.pPr
+        numbered = properties is not None and properties.numPr is not None
+        if style.startswith("heading"):
+            parts.append(f"## {text}")
+        elif (numbered or style.startswith(("list bullet", "list number"))) and not text.startswith(("- ", "• ")):
+            parts.append(f"- {text}")
+        else:
+            parts.append(text)
     for table in doc.tables:
         rows = [" | ".join(cell.text.strip() for cell in row.cells) for row in table.rows]
         if rows:
             parts.append("\n".join(rows))
-    return "\n\n".join(parts)
+    return "\n".join(parts)
 
 
 def _csv(text: str, delimiter: str) -> str:

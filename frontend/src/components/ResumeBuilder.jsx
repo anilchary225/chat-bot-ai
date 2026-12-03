@@ -103,24 +103,20 @@ function Rows({ title, singular, entries, fields, onChange }) {
   );
 }
 
-function ProjectCoach({ api, updateBullets, skills, toggleSkill }) {
-  const [notes, setNotes] = useState({ problem: "", work: "", outcome: "" });
+function ProjectBulletOptimizer({ value, onChange, skills, toggleSkill, api }) {
+  const details = useRef(null);
   const [suggestions, setSuggestions] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [applied, setApplied] = useState("");
-  const change = (key, value) => {
-    setNotes({ ...notes, [key]: value });
-    setSuggestions(null);
-    setError("");
-    setApplied("");
-  };
-  const suggest = async () => {
+  const [applied, setApplied] = useState(false);
+
+  const optimize = async () => {
     setBusy(true);
     setError("");
-    setApplied("");
+    setApplied(false);
+    setSuggestions(null);
     try {
-      const response = await request(api, "project-coach", notes);
+      const response = await request(api, "builder/project-optimize", { details: value.trim() });
       setSuggestions(await response.json());
     } catch (err) {
       setError(err.message);
@@ -128,52 +124,49 @@ function ProjectCoach({ api, updateBullets, skills, toggleSkill }) {
       setBusy(false);
     }
   };
-  return (
-    <details className="rb-coach">
-      <summary>Project Coach</summary>
-      <p>Write in English, Telugu, or a mix. Include details you can explain in an interview.</p>
-      <fieldset disabled={busy} className="rb-coach-fields">
-        <legend className="sr-only">Project notes</legend>
-        <Field label="What problem did you solve?" area max={300} value={notes.problem} onChange={(v) => change("problem", v)} />
-        <Field label="What did you personally build, fix, or test?" area max={600} value={notes.work} onChange={(v) => change("work", v)} />
-        <Field label="What changed or what did you measure?" area max={300} value={notes.outcome} onChange={(v) => change("outcome", v)} />
-        <button type="button" className="rt-primary" disabled={notes.work.trim().length < 2} onClick={suggest}>
-          {busy ? "Preparing options…" : "Suggest bullets"}
-        </button>
-      </fieldset>
-      {error && <p className="rt-error" role="alert">{error}</p>}
-      {suggestions && (
-        <div className="rb-suggestions">
-          {suggestions.prompts.map((prompt) => <p key={prompt}>{prompt}</p>)}
-          <details>
-            <summary>Facts used in these options</summary>
-            <dl>
-              {Object.entries(suggestions.facts).filter(([, facts]) => facts.length).map(([key, facts]) => (
-                <div key={key}><dt>{{ problem: "Problem", work: "Your work", outcome: "Result" }[key]}</dt><dd>{facts.join(" ")}</dd></div>
-              ))}
-            </dl>
-          </details>
-          {suggestions.options.map((option) => (
-            <section className="rb-option" key={option.label}>
-              <h4>{option.label}</h4>
-              <ul>{option.bullets.map((bullet, i) => <li key={i}>{bullet}</li>)}</ul>
-              <button type="button" className="rt-ghost" onClick={() => {
-                updateBullets(option.bullets);
-                setApplied(option.label);
-              }}>Use {option.label.toLowerCase()} bullets</button>
-            </section>
-          ))}
-          {suggestions.tools.length > 0 && (
-            <div className="rb-tools">
-              <p>Tools mentioned in your work</p>
-              <SkillToggles options={suggestions.tools} skills={skills} onToggle={toggleSkill} />
-            </div>
-          )}
-          {applied && <p role="status">Bullets updated. You can edit them above.</p>}
-        </div>
-      )}
-    </details>
-  );
+
+  return <section className="rb-coach">
+    <label className="rb-field">
+      <span>Project details or bullets</span>
+      <textarea ref={details} className="rt-text" maxLength={3000} value={value} disabled={busy}
+        placeholder="Describe what the project was for, what you built or tested, and what happened."
+        onChange={(event) => {
+          onChange(event.target.value);
+          setSuggestions(null);
+          setError("");
+          setApplied(false);
+        }} />
+    </label>
+    <div className="rb-actions">
+      <button type="button" className="rt-primary" disabled={busy || value.trim().length < 15} onClick={optimize}>
+        {busy ? "Optimizing bullets…" : "AI optimize bullets"}
+      </button>
+    </div>
+    {error && <p className="rt-error" role="alert">{error}</p>}
+    {suggestions && <div className="rb-suggestions">
+      <div className="rb-option">
+        <h4>Suggested project bullets</h4>
+        <ul>{suggestions.bullets.map((bullet, index) => <li key={index}>{bullet}</li>)}</ul>
+        <button type="button" className="rt-ghost" disabled={applied} onClick={() => {
+          onChange(suggestions.bullets.join("\n"));
+          setApplied(true);
+        }}>Use these bullets</button>
+        {applied && <p role="status">Bullets applied. You can edit them in the same field.</p>}
+      </div>
+      {!!suggestions.prompts.length && <div className="rb-option">
+        <h4>Optional details you could add</h4>
+        <ul>{suggestions.prompts.map((prompt) => <li key={prompt}>{prompt}</li>)}</ul>
+        <button type="button" className="rt-ghost" onClick={() => {
+          details.current?.focus();
+          details.current?.setSelectionRange(value.length, value.length);
+        }}>Add details in the same field</button>
+      </div>}
+      {!!suggestions.tools.length && <div className="rb-tools">
+        <p>Include tools from these bullets in Skills</p>
+        <SkillToggles options={suggestions.tools} skills={skills} onToggle={toggleSkill} />
+      </div>}
+    </div>}
+  </section>;
 }
 
 function Projects({ api, entries, onChange, skills, toggleSkill }) {
@@ -195,9 +188,9 @@ function Projects({ api, entries, onChange, skills, toggleSkill }) {
             <Field label="Tools you used" value={project.tech} onChange={(tech) => replace(index, { ...project, tech })} />
           </div>
           <Field label="Repository or demo URL (optional)" max={500} value={project.live_url} onChange={(live_url) => replace(index, { ...project, live_url })} />
-          <Field label="Project bullets (one per line)" area max={1800} value={(project.bullets || []).join("\n")}
-            onChange={(value) => replace(index, { ...project, description: "", bullets: lines(value) })} />
-          <ProjectCoach api={api} updateBullets={(bullets) => replace(index, { ...project, description: "", bullets })} skills={skills} toggleSkill={toggleSkill} />
+          <ProjectBulletOptimizer api={api} value={(project.bullets || []).join("\n")}
+            onChange={(value) => replace(index, { ...project, description: "", bullets: lines(value) })}
+            skills={skills} toggleSkill={toggleSkill} />
           <button className="rt-ghost" type="button" onClick={() => onChange(entries.filter((_, i) => i !== index))}>Remove project {index + 1}</button>
         </fieldset>
       ))}
@@ -255,7 +248,10 @@ export default function ResumeBuilder({ api, active, onTailor }) {
   const change = (next) => {
     setDraft(next);
     setReview(null);
-    if (next.job_description !== draft.job_description) setRelevance(null);
+    if (next.job_description !== draft.job_description) {
+      setRelevance(null);
+      setRoleSuggestions([]);
+    }
     setState("Unsaved changes");
   };
   const edit = (fields) => change({ ...draft, resume: { ...draft.resume, ...fields } });
@@ -558,7 +554,7 @@ export default function ResumeBuilder({ api, active, onTailor }) {
                 onClick={draftSummary}>{summaryBusy ? "Drafting summary…" : "Suggest role and draft summary"}</button>
               {summaryError && <p className="rt-error" role="alert">{summaryError}</p>}
               {!!roleSuggestions.length && <div className="rb-role-suggestions" aria-label="Suggested roles">
-                <span>Suggested from your resume</span>
+                <span>{draft.job_description.trim() ? "Target role from the job description" : "Suggested from your resume"}</span>
                 {roleSuggestions.map((suggestion) => <button type="button" className="rt-ghost" key={suggestion.title}
                   onClick={() => change({ ...draft, target_role: suggestion.title })}>
                   {suggestion.title}
