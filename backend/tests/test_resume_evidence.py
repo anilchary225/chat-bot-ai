@@ -51,6 +51,13 @@ EXPERIENCE
         sparse = resume.analyze("Python", job)
         self.assertLess(sparse["target_projection"]["with_all_keywords"], 81)
 
+    def test_job_role_suggestions_accept_labels_prose_and_responsibilities(self):
+        self.assertEqual(resume.suggest_roles("", "**Project Role:** Technology Architect")[0]["title"], "Technology Architect")
+        self.assertEqual(resume.suggest_roles("", "We're hiring a QA Automation Engineer with Python.")[0]["title"], "QA Automation Engineer")
+        responsibilities = "Build machine learning models in Python with TensorFlow and measure model performance."
+        self.assertEqual(resume.suggest_roles("", responsibilities)[0]["title"], "Machine Learning Engineer")
+        self.assertEqual(resume.suggest_roles("", "We are hiring for a new position."), [])
+
     def test_resume_role_suggestions_require_skills_from_each_group(self):
         roles = resume.suggest_roles("Built a ReactJS dashboard. Integrated REST APIs with MySQL. Used Git.")
         self.assertEqual(roles[0]["title"], "Full Stack Developer")
@@ -104,7 +111,7 @@ EXPERIENCE
         pdf, _, one_page = resume.render_pdf(cleaned)
         self.assertTrue(one_page)
         objective = extract_text("resume.pdf", pdf)["text"].split("PROFESSIONAL SUMMARY\n", 1)[1].split("\nPROJECTS", 1)[0]
-        self.assertEqual(len(objective.strip().splitlines()), 4)
+        self.assertEqual(len(objective.strip().splitlines()), 3)
         self.assertEqual(" ".join(objective.split()), draft["summary"])
 
     def test_fresher_objective_without_work_keeps_only_source_skills(self):

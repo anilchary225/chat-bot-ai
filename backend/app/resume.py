@@ -189,24 +189,43 @@ ROLE_SIGNALS = (
     ("Backend Developer", (("REST APIs", "REST API", "FastAPI", "Django", "Node.js", "Spring Boot"), ("MySQL", "PostgreSQL", "MongoDB", "SQL"))),
     ("Data Analyst", (("SQL", "MySQL", "PostgreSQL", "Excel"), ("Pandas", "Power BI", "Tableau"), ("data analysis", "visualizations", "dashboards"))),
     ("Cloud Support Engineer", (("AWS", "Azure", "Google Cloud"), ("Linux", "Ubuntu", "Windows Server"), ("IAM", "SSH", "networking"))),
+    ("Python Developer", (("Python",), ("Testing", "Debugging", "Backend development", "REST APIs", "web development"))),
+)
+
+
+_ROLE_TITLE = re.compile(
+    r"(?:[\w+#/.()&’-]+[ \t]+){0,8}"
+    r"(?:engineer|developer|architect|analyst|scientist|specialist|administrator|intern|associate|consultant|tester|designer|manager)"
+    r"(?:[ \t]+(?:I{1,3}|[123]|intern))?", re.I,
+)
+_ROLE_LABEL = re.compile(r"^(?:job title|position|target role|project role|job role|role)\s*:\s*(.+)$", re.I)
+_HIRING_ROLE = re.compile(
+    r"\b(?:hiring|seeking|looking for)\s+(?:(?:an?|the)\s+)?(.+?)(?=\s+(?:with|who|to|for)\b|[,.!;]|$)", re.I,
 )
 
 
 def suggest_roles(source: str, job_description: str = "") -> list[dict]:
-    if job_description.strip():
-        for line in job_description.splitlines():
-            label = re.match(r"^(?:job title|position|target role|role)\s*:\s*(.+)$",
-                             line.strip().strip("*# "), re.I)
-            if label:
-                role = label[1].strip("* ").strip()
-                link = re.fullmatch(r"\[([^\]]+)\]\([^)]*\)", role)
-                role = link[1] if link else role
-                if len(role) <= 100 and not re.search(r"[!?]|\.\s", role):
-                    return [{"title": role, "signals": ["From the job description"]}]
-        headings = {line.strip().strip("*# ").casefold() for line in job_description.splitlines()}
-        return [{"title": title, "signals": ["From the job description"]}
-                for title, _ in ROLE_SIGNALS if title.casefold() in headings]
+    if not job_description.strip():
+        return _ranked_roles(source)
 
+    lines = [re.sub(r"[#*]", "", line).strip() for line in job_description.splitlines()]
+    for line in lines:
+        if label := _ROLE_LABEL.match(line):
+            role = re.sub(r"^\[([^\]]+)\]\([^)]*\)$", r"\1", label[1].strip())
+            if len(role) <= 100 and _ROLE_TITLE.fullmatch(role):
+                return [{"title": role, "signals": ["Job title in the posting"]}]
+    for line in lines[:8]:
+        heading = re.split(r"\s*[|–—]\s*", line, maxsplit=1)[0].strip()
+        if _ROLE_TITLE.fullmatch(heading):
+            return [{"title": heading, "signals": ["Job title in the posting"]}]
+        if match := _HIRING_ROLE.search(line):
+            role = match[1].strip()
+            if _ROLE_TITLE.fullmatch(role):
+                return [{"title": role, "signals": ["Job title in the posting"]}]
+    return _ranked_roles(job_description)
+
+
+def _ranked_roles(source: str) -> list[dict]:
     normalized = _norm(source)
     tokens = {re.sub(r"[^a-z0-9+#]", "", token.lower()) for token in _tokens(source)}
     ranked = []
@@ -703,7 +722,7 @@ def clean_live_url(value: str) -> str:
         return ""
 
 
-def _project_bullets(body: str, *, max_words: int = 28) -> list[str]:
+def _project_bullets(body: str, *, max_words: int = 28, limit: int = MAX_RESUME_BULLETS) -> list[str]:
     body = re.sub(rf"\n(?=\s*{PROJECT_DETAIL_LABEL}\s*:)", "\n- ", body, flags=re.I)
     groups = {"problem": [], "action": [], "outcome": []}
     explicit = {}
@@ -735,7 +754,7 @@ def _project_bullets(body: str, *, max_words: int = 28) -> list[str]:
     lead = [explicit.get(stage, facts[0]) for stage, facts in (("problem", problem), ("outcome", outcome)) if facts]
     fixes = [fact for fact in action if PROJECT_FIX.match(fact)]
     priority = dict.fromkeys([*lead, *fixes, *action, *problem, *outcome])
-    included = set(list(priority)[:MAX_RESUME_BULLETS])
+    included = set(list(priority)[:limit])
     return [fact for fact in [*problem, *action, *outcome] if fact in included]
 
 
@@ -747,13 +766,19 @@ def _project_action(fact: str) -> str:
         return f"Added natural-language question answering about {match[1]} with {match[2]}"
     if re.fullmatch(r"Conducted thorough model evaluation to ensure robust results\.?", fact, re.I):
         return "Evaluated the model's predictions."
-    return re.sub(r"^Uses\b", "Used", fact, count=1, flags=re.I)
+    lead, separator, detail = fact.partition(" ")
+    past = {
+        "uses": "Used", "display": "Displayed", "allow": "Allowed", "enable": "Enabled",
+        "implement": "Implemented", "integrate": "Integrated", "test": "Tested", "add": "Added",
+        "build": "Built", "create": "Created", "develop": "Developed", "design": "Designed",
+    }
+    return past.get(lead.casefold(), lead) + separator + detail
 
 
-def project_optimization(details: str) -> dict:
+def project_optimization(details: str, project_tools: str = "") -> dict:
     """Build editable bullets and follow-up questions using the submitted project details."""
     details = re.sub(r"([,;]\s+|\band\s+)I\s+(?=[A-Za-z])", r"\1", details)
-    bullets = _project_bullets(details, max_words=45)
+    bullets = _project_bullets(details, max_words=45, limit=10)
     if not bullets:
         bullets = [line for line in _source_statements(details)
                    if WORK_ACTION.search(line) and not NON_WORK_CLAIM.search(line)
@@ -775,7 +800,15 @@ def project_optimization(details: str) -> dict:
 
     tools = [skill for bullet in polished if WORK_ACTION.search(bullet)
              for group in _skill_groups(bullet, explicit=False) for skill in group]
-    return {"bullets": polished, "prompts": prompts, "tools": list(dict.fromkeys(tools))}
+    unconnected = [
+        tool.strip() for tool in re.split(r"[,;|]", project_tools)
+        if tool.strip() and not any(contains_term(bullet, alias) for bullet in polished
+                                    for alias in job_skill_terms(tool.strip()))
+    ]
+    if unconnected:
+        prompts.insert(0, f"What did you build, change, or test with {', '.join(unconnected[:4])}?")
+    return {"bullets": polished, "prompts": prompts,
+            "tools": list(dict.fromkeys(tool for tool in tools if tool != "Testing"))}
 
 
 _PROSE_PROJECT_LABEL = re.compile(
@@ -933,7 +966,8 @@ def ground_projects(draft: dict, source: str, *, preserve_source_bullets: bool =
             item for item in source_bullets
             if not re.match(r"^(?:tech(?:nologies)?|tech stack)\s*:", item, re.I)
         ]
-        bullets = bullets or _project_bullets(body)
+        bullets = bullets or _project_bullets(body, max_words=45 if preserve_source_bullets else 28,
+                                              limit=10 if preserve_source_bullets else MAX_RESUME_BULLETS)
         project["bullets"] = bullets
         project["description"] = " ".join(bullets)
         verified[project["name"].casefold()] = project
@@ -953,7 +987,8 @@ def add_confirmed_project(draft: dict, name: str, notes: str, live_url: str = ""
     project = existing or {"name": name, "tech": "", "bullets": []}
     if existing:
         draft["projects"].remove(existing)
-    bullets = _project_bullets("\n".join([notes, *(f"- {bullet}" for bullet in project["bullets"])]))
+    bullets = _project_bullets("\n".join([notes, *(f"- {bullet}" for bullet in project["bullets"])]),
+                               max_words=45, limit=len(project["bullets"]) + MAX_RESUME_BULLETS)
     project["bullets"] = bullets
     project["description"] = " ".join(bullets)
     project["live_url"] = clean_live_url(live_url) or project.get("live_url", "")
@@ -961,7 +996,7 @@ def add_confirmed_project(draft: dict, name: str, notes: str, live_url: str = ""
 
 
 def format_project_bullets(draft: dict) -> None:
-    """Group documented project facts into a lead bullet and concise supporting bullets."""
+    """Group verified project facts into fuller, naturally wrapped bullets."""
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import inch
     from reportlab.lib.utils import simpleSplit
@@ -975,8 +1010,19 @@ def format_project_bullets(draft: dict) -> None:
     for project in draft["projects"]:
         if not project["bullets"]:
             continue
-        facts = [fact[0].upper() + fact[1:] + ("" if fact.endswith((".", "!", "?")) else ".")
-                 for fact in project["bullets"]]
+        facts = []
+        for raw in project["bullets"]:
+            fact = re.sub(r"^I\s+", "", _s(raw))
+            if not fact or PROJECT_PLACEHOLDER.search(fact):
+                continue
+            fact = _project_action(fact)
+            parts = _source_statements(fact) if line_count(fact) > 2 else [fact]
+            facts.extend(part[0].upper() + part[1:] + ("" if part.endswith((".", "!", "?")) else ".")
+                         for part in parts)
+        facts = list(dict.fromkeys(facts))
+        if not facts:
+            project.update(bullets=[], description="")
+            continue
         lead, *support = facts
         # Leave enough distinct facts for at least three bullets when the source supports them.
         sentence_count = 1
@@ -993,9 +1039,14 @@ def format_project_bullets(draft: dict) -> None:
         while index < len(support):
             fact = support[index]
             if (len(bullets) + len(support) - index > 3 and index + 1 < len(support)
-                    and stringWidth(fact, "Times-Roman", 9.6) < width * 0.75):
+                    and line_count(fact) == 1):
                 joined = f"{fact} {support[index + 1]}"
-                if line_count(joined) <= 2:
+                # A short orphan on a second line adds little readability. Combine when both
+                # facts fit a full line, or when the extra line has enough text to stand on its own.
+                wrapped = simpleSplit(joined, "Times-Roman", 9.6, width)
+                if len(wrapped) == 1 or (
+                    len(wrapped) == 2 and stringWidth(wrapped[-1], "Times-Roman", 9.6) >= width * 0.4
+                ):
                     fact = joined
                     index += 1
             bullets.append(fact)
@@ -1142,19 +1193,23 @@ def tailoring_skill_choices(source: str, jd: str, project_notes: str = "") -> li
                                                      "explicit": True}], project_notes)[0]
             listed = any(contains_term(skills_text, alias) for alias in job_skill_terms(skill))
             choices[skill.casefold()] = {"skill": skill, "supported": evidence["status"] == "covered",
-                                         "listed": listed, "missing": evidence["status"] == "not_yet"}
+                                         "listed": listed, "missing": evidence["status"] == "not_yet",
+                                         **({"work_only": True} if skill.casefold() == "testing" else {})}
     return list(choices.values())
 
 
 def apply_tailoring_skills(draft: dict, choices: list[dict], selected: list[str]) -> None:
     """Edit the Skills section independently of the candidate's work history."""
     enabled = {skill.casefold() for skill in selected}
+    choices = [choice for choice in choices if not choice.get("work_only")]
+    work_only = {_norm(alias) for alias in job_skill_terms("Testing")}
     on = {_norm(alias) for choice in choices if choice["skill"].casefold() in enabled
           for alias in job_skill_terms(choice["skill"])}
     off = {_norm(alias) for choice in choices if choice["skill"].casefold() not in enabled
            for alias in job_skill_terms(choice["skill"])} - on
+    excluded = off | work_only
     draft["skills"] = [
-        {**group, "items": [skill for skill in group["items"] if _norm(skill) not in off]}
+        {**group, "items": [skill for skill in group["items"] if _norm(skill) not in excluded]}
         for group in draft["skills"]
     ]
     draft["skills"] = [group for group in draft["skills"] if group["items"]]
@@ -1216,6 +1271,10 @@ def _fresher_summary(draft: dict, source: str, jd: str, target_role: str, analys
     lead_entry = None
     for name, stack, bullet, entry in ranked_work:
         fact_sentence = bullet.rstrip(".!?") + "."
+        if target_lines:
+            name = re.split(r"\s+to\s+", name, maxsplit=1, flags=re.I)[0]
+            if len(name.split()) > 6:
+                name = ""
         contextual = (
             f"For the {name} project, {fact_sentence[:1].lower()}{fact_sentence[1:]}"
             if name and not contains_term(bullet, name) else fact_sentence
@@ -1286,15 +1345,30 @@ def _fresher_summary(draft: dict, source: str, jd: str, target_role: str, analys
         objective = " ".join((opening, example))
         closing = ""
     if target_lines:
-        for _, _, detail, _ in ranked_work:
+        # Use distinct documented facts to reach the fourth line at the normal A4 width.
+        # A short source can yield a shorter paragraph.
+        if not fit or any(fit.casefold() == skill.casefold() for skill in skills):
+            objective = " ".join((opening, example))
+            closing = ""
+        included_projects = {id(lead_entry)} if lead_entry and "name" in lead_entry else set()
+        for name, _, detail, entry in ranked_work:
+            if id(entry) in included_projects:
+                continue
+            detail = SUMMARY_FILLER.sub("", detail).strip()
+            if re.search(r"\bdeveloped\b", objective, re.I):
+                detail = re.sub(r"^Developed and implemented ", "Implemented ", detail)
+                detail = re.sub(r"^Developed ", "Built ", detail)
+            fact_text = _norm(detail)
+            if not fact_text or fact_text in _norm(objective):
+                continue
+            sentence = detail.rstrip(".!?") + "."
+            candidate = " ".join(filter(None, (objective.removesuffix(closing).strip(), sentence, closing)))
+            if fits(candidate, target_lines):
+                objective = candidate
+                if name:
+                    included_projects.add(id(entry))
             if not fits(objective, target_lines - 1):
                 break
-            fact_text = _norm(detail)
-            if fact_text and fact_text not in _norm(objective):
-                sentence = detail.rstrip(".!?") + "."
-                candidate = " ".join(filter(None, (objective.removesuffix(closing).strip(), sentence, closing)))
-                if fits(candidate, target_lines):
-                    objective = candidate
         return objective
     if not fits(objective, 2):
         return objective
@@ -1411,7 +1485,7 @@ def ground_summary(draft: dict, source: str, jd: str = "", target_role: str = ""
         if line_count([*summary, sentence, closing]) <= (target_lines or 5):
             summary.append(sentence)
             used.append(fact)
-        if len(summary) == (4 if closing else 5):
+        if not target_lines and len(summary) == (4 if closing else 5):
             break
     draft["summary"] = " ".join(filter(None, [*summary, closing]))
     if target_lines and lead and len(draft["summary"].split()) < target_lines:
@@ -1641,29 +1715,6 @@ FIT_SCALES = (1.0, 0.96, 0.92, 0.88, 0.85, 0.82, 0.79, 0.76, 0.73)
 PDF_SPACING_LEVELS = (1.0, 0.85, 0.7, 0.55, 0.4, 0.25)
 
 
-def _summary_rows(resume: dict, size: float, width: float) -> list[str]:
-    from reportlab.lib.utils import simpleSplit
-    from reportlab.pdfbase.pdfmetrics import stringWidth
-
-    text = resume["summary"]
-    target = 4
-    font = "Times-Roman"
-    natural = simpleSplit(text, font, size, width)
-    words = text.split()
-    if len(natural) >= target or len(words) < target:
-        return natural
-
-    rows = []
-    for remaining in range(target, 1, -1):
-        ideal = stringWidth(" ".join(words), font, size) / remaining
-        options = range(1, len(words) - remaining + 2)
-        end = min(options, key=lambda i: abs(stringWidth(" ".join(words[:i]), font, size) - ideal))
-        rows.append(" ".join(words[:end]))
-        words = words[end:]
-    rows.append(" ".join(words))
-    return rows if all(stringWidth(row, font, size) <= width for row in rows) else natural
-
-
 def _pdf_once(r: dict, s: float, spacing: float = 0) -> tuple[bytes, int]:
     from xml.sax.saxutils import escape
     from reportlab.lib import colors
@@ -1731,8 +1782,7 @@ def _pdf_once(r: dict, s: float, spacing: float = 0) -> tuple[bytes, int]:
     def summary_section(title):
         if r["summary"]:
             section(title)
-            rows = _summary_rows(r, size, width)
-            story.append(Paragraph("<br/>".join(e(row) for row in rows), body))
+            story.append(Paragraph(e(r["summary"]), body))
 
     def education_section(title):
         if not r["education"]:
@@ -1999,8 +2049,7 @@ def render_docx(r: dict, scale: float | None = None) -> bytes:
             heading(title)
             p = para()
             p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-            rows = _summary_rows(r, 9.6 * s, text_width.pt)
-            run(p, "\n".join(rows))
+            run(p, r["summary"])
 
     def education_section(title):
         if not r["education"]:
