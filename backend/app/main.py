@@ -32,6 +32,7 @@ from .config import settings
 from .db import close_db, connect_db, get_db
 from .documents import MAX_UPLOAD_BYTES, DocumentError, extract_text
 from .openrouter import complete_chat, stream_chat
+from .project_research import project_references
 from .resume_inference import complete_resume
 from .schemas import CreateChatRequest, SendMessageRequest
 from .search import SearchError
@@ -400,7 +401,11 @@ class ProjectCoachRequest(BaseModel):
 
 
 class ProjectOptimizeRequest(BaseModel):
-    details: str = Field(min_length=15, max_length=3000)
+    details: str = Field(default="", max_length=3000)
+    project_name: str = Field(default="", max_length=100)
+    project_tools: str = Field(default="", max_length=300)
+    project_url: str = Field(default="", max_length=500)
+    research_by_name: bool = False
 
 def openrouter_error_message(exc: Exception | None) -> str:
     if isinstance(exc, (httpx.HTTPStatusError, httpx.RequestError)):
@@ -484,6 +489,7 @@ async def import_builder_resume(
         raw = await complete_resume(messages, temperature=0)
         resume = resume_tool.clean_resume(resume_tool.parse_json(raw), candidate_type, preserve_experience=True)
         resume_tool.ground_projects(resume, source, preserve_source_bullets=True)
+        resume_tool.format_project_bullets(resume)
         resume_tool.ground_experience(resume, source, preserve_source_bullets=True)
         resume_tool.restore_builder_certifications(resume, source)
         resume_tool.check_tailored_draft(resume, source)
@@ -539,7 +545,7 @@ async def suggest_builder_summary(payload: BuilderSummaryRequest, user: dict = D
     role = normalize_target_role(payload.target_role) if payload.target_role.strip() else ""
     recommended_role = role or (roles[0]["title"] if roles else "")
     analysis = resume_tool.analyze(source, payload.job_description) if len(payload.job_description.strip()) >= 30 else None
-    resume_tool.ground_summary(resume, source, payload.job_description, recommended_role, analysis)
+    resume_tool.ground_summary(resume, source, payload.job_description, recommended_role, analysis, target_lines=4)
     resume_tool.check_tailored_draft(resume, source, analysis, recommended_role)
     return {"roles": roles, "target_role": recommended_role, "summary": resume["summary"],
             "summary_title": "Professional Summary"}
@@ -583,10 +589,16 @@ async def project_coach(payload: ProjectCoachRequest, user: dict = Depends(curre
 
 @app.post("/api/resume/builder/project-optimize")
 async def optimize_builder_project(payload: ProjectOptimizeRequest, user: dict = Depends(current_user)):
-    result = resume_tool.project_optimization(payload.details.strip())
+    result = resume_tool.project_optimization(payload.details.strip(), payload.project_tools)
     bullets = result["bullets"]
-    if not bullets:
+    research = bool(payload.project_url.strip() or payload.research_by_name)
+    if not bullets and not research:
         raise HTTPException(status_code=422, detail="Describe something you personally built, fixed, or tested.")
+    result["references"] = (
+        await project_references(payload.project_name, payload.project_url)
+        if research and (not bullets or result["prompts"]) else []
+    )
+    result["researched"] = research and (not bullets or bool(result["prompts"]))
     if len(bullets) > 1:
         messages = [
             {"role": "system", "content": (
@@ -606,6 +618,9 @@ async def optimize_builder_project(payload: ProjectOptimizeRequest, user: dict =
         except (httpx.HTTPError, TimeoutError, ValueError):
             # The source-derived bullets remain available if the model can't order them.
             pass
+    project = {"bullets": result["bullets"]}
+    resume_tool.format_project_bullets({"projects": [project]})
+    result["bullets"] = project["bullets"]
     return result
 
 
@@ -616,7 +631,7 @@ async def resume_roles(
     job_description: str = Form("", max_length=30000),
     user: dict = Depends(current_user),
 ):
-    text = await read_resume_text(file, resume_text)
+    text = "" if job_description.strip() else await read_resume_text(file, resume_text)
     return {"roles": resume_tool.suggest_roles(text, job_description)}
 
 
@@ -704,13 +719,15 @@ async def resume_tailor(payload: TailorRequest, user: dict = Depends(current_use
         else:
             raise HTTPException(status_code=502, detail=openrouter_error_message(last_error))
 
+    resume_tool.format_project_bullets(tailored)
     base_resume = resume_tool.compact_builder_resume(tailored)
     choices = resume_tool.tailoring_skill_choices(source, payload.job_description, project_notes)
     confirmed = {skill.casefold() for skill in payload.confirmed_skills}
-    selected = [item["skill"] for item in choices if item["supported"] or item["listed"]
+    selected = [item["skill"] for item in choices if not item.get("work_only") and (
+                item["supported"] or item["listed"]
                 or item["skill"].casefold() in confirmed
                 or any(resume_tool.contains_term(skill, item["skill"]) for group in tailored["skills"]
-                       for skill in group["items"])]
+                       for skill in group["items"]))]
     resume_tool.apply_tailoring_skills(tailored, choices, selected)
     result = await tailored_export_result(tailored, payload.job_description, source=source)
     # Generated language cannot establish new evidence for the requirements.
@@ -781,6 +798,7 @@ async def resume_tailor_general(
     else:
         raise HTTPException(status_code=502, detail=openrouter_error_message(last_error))
 
+    resume_tool.format_project_bullets(tailored)
     result = await tailored_export_result(tailored, source=source_text)
     await record_generated_resume(generation_id)
     return {**result, "mode": "general"}

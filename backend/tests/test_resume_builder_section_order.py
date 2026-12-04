@@ -81,7 +81,7 @@ Course Dashboard Tech: Python, Pandas.
 Built a dashboard to summarize enrolments.
 CERTIFICATIONS
 """
-        jd = "The engineering team uses Python and values testing for its web applications."
+        jd = "The engineering team uses Python and values SQL for its web applications."
         mock_draft = {
             "name": "Sample Candidate",
             "contact": {"email": "sample@example.com"},
@@ -92,7 +92,7 @@ CERTIFICATIONS
             "changes": ["Added Kubernetes."],
         }
         analysis_response = await main.resume_analyze(jd, file=None, resume_text=source, project_notes="", builder_resume="", user={})
-        self.assertIn({"skill": "Testing", "supported": False, "listed": False, "missing": True}, analysis_response["skill_choices"])
+        self.assertIn({"skill": "SQL", "supported": False, "listed": False, "missing": True}, analysis_response["skill_choices"])
         self.assertEqual(analysis_response["analysis"]["keyword_score"], 50)
 
         with (
@@ -101,12 +101,12 @@ CERTIFICATIONS
         ):
             original = await main.resume_tailor(main.TailorRequest(resume_text=source, job_description=jd), user={})
             confirmed = await main.resume_tailor(main.TailorRequest(
-                resume_text=source, job_description=jd, confirmed_skills=["Testing", "Invented Skill"],
+                resume_text=source, job_description=jd, confirmed_skills=["SQL", "Invented Skill"],
             ), user={})
 
-        self.assertNotIn("Testing", original["selected_skills"])
+        self.assertNotIn("SQL", original["selected_skills"])
         self.assertEqual(original["after"]["keyword_score"], 50)
-        self.assertIn("Testing", confirmed["selected_skills"])
+        self.assertIn("SQL", confirmed["selected_skills"])
         self.assertEqual(confirmed["after"]["keyword_score"], 100)
         self.assertGreater(confirmed["after"]["score"], original["after"]["score"])
         self.assertNotIn("Invented Skill", confirmed["text"])
@@ -138,7 +138,7 @@ CERTIFICATIONS
         for text in (confirmed["text"], pdf_text, docx_text):
             self.assertIn("Course Dashboard", text)
             self.assertIn("Built a dashboard", text)
-            self.assertIn("Testing", text)
+            self.assertIn("SQL", text)
             self.assertLess(text.index("SKILLS"), text.index("PROJECTS"))
 
     async def test_builder_handoff_keeps_fields_and_renders_four_summary_lines(self):
@@ -150,7 +150,7 @@ CERTIFICATIONS
             "education": [{"degree": "Engineering", "school": "Sample College"}],
             "skills": [{"group": "Languages", "items": ["Python"]}],
             "projects": [{
-                "name": "Campus Notes Search",
+                "name": "Campus Notes Search to Improve Student Access to Course Materials",
                 "tech": "Python, Flask",
                 "live_url": "https://example.com/notes",
                 "bullets": [
@@ -159,34 +159,120 @@ CERTIFICATIONS
                     "Implemented a Flask endpoint that returns the relevant passages from a search.",
                 ],
             }],
+            "experience": [{"title": "Software Development Intern", "bullets": [
+                "Built reusable Python scripts to organize weekly reports, flag invalid records, and prepare the review dashboard for the support team.",
+                "Developed a small reporting dashboard for support staff with filters that helped them review incoming requests by course and department.",
+                "Documented the API routes and explained how to reproduce common data import errors for the next engineering intern.",
+            ]}],
             "certifications": [{"name": "Python Basics", "issuer": "Sample Academy"}],
         }
-        jd = "We are hiring a Software Developer with Python and testing experience."
+        jd = "We are hiring a Software Developer with Python, SQL and testing experience."
         analysis = await main.resume_analyze(
             jd, file=None, resume_text=None, project_notes="",
             builder_resume=json.dumps({"resume": draft}), user={},
         )
         with patch.object(main, "record_generated_resume", AsyncMock()):
             result = await main.resume_tailor(main.TailorRequest(
-                resume=draft, job_description=jd, target_role="Software Developer",
-                confirmed_skills=["Testing"],
+                resume=draft, job_description=jd, confirmed_skills=["SQL", "Testing"],
             ), user={})
 
         self.assertEqual(result["resume"]["certifications"], draft["certifications"])
         self.assertEqual(result["resume"]["projects"][0]["live_url"], draft["projects"][0]["live_url"])
         self.assertEqual(result["resume"]["projects"][0]["bullets"], draft["projects"][0]["bullets"])
         self.assertIn("Updated the Professional Summary.", result["resume"]["changes"])
-        self.assertIn("Added to Skills: Testing.", result["resume"]["changes"])
+        self.assertIn("Added to Skills: SQL.", result["resume"]["changes"])
+        self.assertNotIn("Testing", result["selected_skills"])
+        self.assertIn("Testing", result["after"]["missing"])
+        self.assertTrue(result["resume"]["summary"].startswith("Entry-level Software Developer"))
+        self.assertNotIn("to Improve Student Access to Course Materials", result["resume"]["summary"])
         pdf = await main.resume_pdf(main.DocxRequest(resume=result["resume"], page_mode="one"), user={})
         plain_pdf = PdfReader(io.BytesIO(pdf.body)).pages[0].extract_text()
         rows = plain_pdf.split("PROFESSIONAL SUMMARY\n")[1].split("EDUCATION")[0].strip().splitlines()
         self.assertEqual(len(rows), 4)
         self.assertEqual(" ".join(rows), result["resume"]["summary"])
         self.assertIn("Sample Academy", plain_pdf)
+        self.assertNotIn("Testing", plain_pdf)
+        self.assertIn("to Improve Student Access to Course Materials", plain_pdf)
 
         review = await main.review_tailored_skills(main.TailoredSkillReview(
             resume=result["base_resume"], job_description=jd, source_text=analysis["resume_text"],
             selected_skills=["Python"],
         ), user={})
-        self.assertNotIn("Added to Skills: Testing.", review["resume"]["changes"])
+        self.assertNotIn("Added to Skills: SQL.", review["resume"]["changes"])
         self.assertIn("Updated the Professional Summary.", review["resume"]["changes"])
+
+        project_name = draft["projects"][0]["name"]
+        with patch.object(main, "record_generated_resume", AsyncMock()):
+            tested = await main.resume_tailor(main.TailorRequest(
+                resume=draft, job_description=jd, project_name=project_name,
+                project_notes="- Implementation: Tested class-note search with sample queries.",
+            ), user={})
+        self.assertIn("Testing", tested["after"]["matched"])
+        self.assertIn("Tested class-note search with sample queries.", " ".join(tested["resume"]["projects"][0]["bullets"]))
+        self.assertFalse(any("Testing" in group["items"] for group in tested["resume"]["skills"]))
+
+    async def test_builder_optimizer_groups_verified_facts_into_longer_bullets(self):
+        from app import main
+        from reportlab.pdfbase.pdfmetrics import stringWidth
+
+        facts = [
+            "Built a document search tool for student volunteers to find course notes and class handouts.",
+            "Indexed uploaded files and displayed relevant passages in search results.",
+            "Added a course filter.",
+            "Used PostgreSQL to store class and document metadata.",
+            "Tested search with sample queries.",
+            "Checked results against the original course documents.",
+        ]
+        with patch.object(main, "complete_chat", AsyncMock(return_value=json.dumps({"order": list(range(len(facts)))}))):
+            optimized = await main.optimize_builder_project(main.ProjectOptimizeRequest(
+                details="\n".join(f"- {fact}" for fact in facts),
+                project_tools="PostgreSQL, React",
+            ), user={})
+        bullets = optimized["bullets"]
+        self.assertIn("PostgreSQL", optimized["tools"])
+        self.assertNotIn("React", " ".join(bullets))
+        self.assertIn("What did you build, change, or test with React?", optimized["prompts"])
+        self.assertGreaterEqual(len(bullets), 3)
+        self.assertLess(len(bullets), len(facts))
+        self.assertGreater(stringWidth(bullets[0], "Times-Roman", 9.6), 480)
+        draft = resume.clean_resume({"name": "Sample Candidate", "projects": [{"name": "Document Search", "bullets": bullets}]})
+        pdf, _, _ = resume.render_builder_pdf(draft, "one")
+        pdf_text = " ".join(PdfReader(io.BytesIO(pdf)).pages[0].extract_text().split())
+        for fact in facts:
+            self.assertIn(fact, pdf_text)
+
+
+    async def test_sparse_project_research_stays_separate_from_candidate_bullets(self):
+        from app import main
+
+        refs = [{"title": "Course Notes README", "url": "https://github.com/example/course-notes#readme",
+                 "snippet": "This project uses React to render course search results."}]
+        with patch.object(main, "project_references", AsyncMock(return_value=refs)) as search:
+            result = await main.optimize_builder_project(main.ProjectOptimizeRequest(
+                project_name="Course Notes", project_url="https://github.com/example/course-notes",
+                details="Built a search screen for class notes.", project_tools="React",
+            ), user={})
+            search.assert_awaited_once_with("Course Notes", "https://github.com/example/course-notes")
+            self.assertEqual(result["references"], refs)
+            self.assertEqual(result["bullets"], ["Built a search screen for class notes."])
+            self.assertNotIn("React", result["tools"])
+
+        with patch.object(main, "project_references", AsyncMock(return_value=refs)):
+            no_notes = await main.optimize_builder_project(
+                main.ProjectOptimizeRequest(project_name="Course Notes", research_by_name=True), user={},
+            )
+        self.assertTrue(no_notes["researched"])
+        self.assertEqual(no_notes["bullets"], [])
+        self.assertEqual(no_notes["references"], refs)
+
+    async def test_named_research_labels_matching_references_and_strips_link_queries(self):
+        from app import project_research
+
+        search_results = [
+            {"title": "Course Notes app", "url": "https://example.com/app?tracking=1", "snippet": "Searches course notes."},
+            {"title": "Another project", "url": "https://other.example/project", "snippet": "Uses React."},
+        ]
+        with patch.object(project_research, "web_search", AsyncMock(return_value=search_results)) as search:
+            results = await project_research.project_references("Course Notes", "")
+            search.assert_awaited_once_with('"Course Notes"', limit=5)
+        self.assertEqual([item["url"] for item in results], ["https://example.com/app"])

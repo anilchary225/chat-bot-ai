@@ -142,15 +142,21 @@ function SkillReview({ choices, selected, onToggle, busy, draftReady }) {
         ? "Turn a skill on only if you’ve used it. These switches edit the Skills section. Mentions in your work and projects still count toward the match."
         : "Turn on a missing skill only if you’ve used it. Confirmed skills will appear in your tailored draft."}</p>
       <ul aria-busy={busy}>
-        {choices.map(({ skill, supported, listed }) => {
+        {choices.map(({ skill, supported, listed, work_only }) => {
           const enabled = selected.includes(skill);
           return (
             <li className="rt-evidence-heading" key={skill}>
+              {work_only ? (
+                <span><strong>{skill}</strong> · {supported
+                  ? "Shown in your work or projects"
+                  : "Add what you tested to a relevant work or project entry if you’ve done this."}</span>
+              ) : <>
               <span>{skill} · {supported ? "Supported by your resume" : listed ? "Listed in your original skills" : enabled ? "Confirmed for this draft" : "Add only if true"}</span>
               <button className="rb-skill-toggle" type="button" disabled={busy}
                 aria-pressed={enabled} aria-label={`Include ${skill} in Skills`} onClick={() => onToggle(skill)}>
                 {enabled ? "Included" : supported || listed ? "Include" : "I’ve used this skill"}
               </button>
+              </>}
             </li>
           );
         })}
@@ -269,14 +275,15 @@ export default function ResumeTool({ api }) {
   useEffect(() => {
     setRoleSuggestions([]);
     setRoleStatus("");
-    if (!hasResume || mode === "builder") return;
+    const job = jd.trim();
+    if (!job && (!hasResume || mode === "builder")) return;
     const controller = new AbortController();
     setRoleStatus("loading");
     const timer = setTimeout(async () => {
       try {
         const form = new FormData();
-        form.append(mode === "file" ? "file" : "resume_text", resumeInput);
-        form.append("job_description", jd.trim());
+        if (job) form.append("job_description", job);
+        else form.append(mode === "file" ? "file" : "resume_text", resumeInput);
         const response = await fetch(`${api}/api/resume/roles`, {
           method: "POST", body: form, signal: controller.signal,
         });
@@ -560,7 +567,7 @@ export default function ResumeTool({ api }) {
           {roleStatus === "loading" ? (jd.trim() ? "Checking the job description for a title…" : "Finding roles from your resume…")
             : roleStatus === "empty" ? (jd.trim() ? "Enter the target job title if the posting doesn’t name it clearly." : "No clear role suggestions yet. You can enter your own target.")
             : roleStatus === "error" ? "Role suggestions are unavailable. You can still enter a target role."
-            : roleSuggestions.length > 0 ? (jd.trim() ? "Target role from the job description" : "Suggested roles based on skills in your resume")
+            : roleSuggestions.length > 0 ? (jd.trim() ? "Suggested from the job description" : "Suggested roles based on skills in your resume")
             : "The selected role appears in your professional summary."}
         </p>
         {roleSuggestions.length > 0 && (

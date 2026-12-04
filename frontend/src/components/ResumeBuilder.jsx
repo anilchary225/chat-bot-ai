@@ -108,12 +108,14 @@ function Rows({ title, singular, entries, fields, onChange }) {
   );
 }
 
-function ProjectBulletOptimizer({ value, onChange, skills, toggleSkill, api }) {
+function ProjectBulletOptimizer({ project, value, onChange, skills, toggleSkill, api }) {
   const details = useRef(null);
   const [suggestions, setSuggestions] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [applied, setApplied] = useState(false);
+  const [researchByName, setResearchByName] = useState(false);
+  const canResearch = !!project.live_url?.trim() || (researchByName && !!project.name?.trim());
 
   const optimize = async () => {
     setBusy(true);
@@ -121,7 +123,13 @@ function ProjectBulletOptimizer({ value, onChange, skills, toggleSkill, api }) {
     setApplied(false);
     setSuggestions(null);
     try {
-      const response = await request(api, "builder/project-optimize", { details: value.trim() });
+      const response = await request(api, "builder/project-optimize", {
+        details: value.trim(),
+        project_name: project.name || "",
+        project_tools: project.tech || "",
+        project_url: project.live_url || "",
+        research_by_name: researchByName,
+      });
       setSuggestions(await response.json());
     } catch (err) {
       setError(err.message);
@@ -142,14 +150,22 @@ function ProjectBulletOptimizer({ value, onChange, skills, toggleSkill, api }) {
           setApplied(false);
         }} />
     </label>
+    {project.live_url?.trim() ? (
+      <p>If details are missing, Zenoxi can look up the public link above.</p>
+    ) : !!project.name?.trim() && (
+      <label className="rb-field">
+        <span><input type="checkbox" checked={researchByName} disabled={busy}
+          onChange={(event) => setResearchByName(event.target.checked)} /> Search this public project by name if more details are needed</span>
+      </label>
+    )}
     <div className="rb-actions">
-      <button type="button" className="rt-primary" disabled={busy || value.trim().length < 15} onClick={optimize}>
-        {busy ? "Optimizing bullets…" : "AI optimize bullets"}
+      <button type="button" className="rt-primary" disabled={busy || (value.trim().length < 15 && !canResearch)} onClick={optimize}>
+        {busy ? "Reviewing project details…" : value.trim().length < 15 ? "Find project references" : "AI optimize bullets"}
       </button>
     </div>
     {error && <p className="rt-error" role="alert">{error}</p>}
     {suggestions && <div className="rb-suggestions">
-      <div className="rb-option">
+      {!!suggestions.bullets.length && <div className="rb-option">
         <h4>Suggested project bullets</h4>
         <ul>{suggestions.bullets.map((bullet, index) => <li key={index}>{bullet}</li>)}</ul>
         <button type="button" className="rt-ghost" disabled={applied} onClick={() => {
@@ -157,7 +173,31 @@ function ProjectBulletOptimizer({ value, onChange, skills, toggleSkill, api }) {
           setApplied(true);
         }}>Use these bullets</button>
         {applied && <p role="status">Bullets applied. You can edit them in the same field.</p>}
-      </div>
+      </div>}
+      {!!suggestions.references?.length && <div className="rb-option">
+        <h4>Public project references</h4>
+        <p>Add an excerpt only if it accurately describes your project. Describe your own contribution in the same field.</p>
+        <ul>{suggestions.references.map((reference) => <li key={reference.url}>
+          <a href={reference.url} target="_blank" rel="noopener noreferrer">{reference.title}</a>
+          {reference.snippet.split("\n").filter(Boolean).map((excerpt, index) => {
+            const notes = [value.trim(), `Purpose: ${excerpt}`].filter(Boolean).join("\n");
+            return <div key={index}>
+              <p>{excerpt}</p>
+              <button type="button" className="rt-ghost" disabled={value.includes(excerpt) || notes.length > 3000}
+                onClick={() => {
+                  onChange(notes);
+                  setSuggestions({ ...suggestions, bullets: [] });
+                  details.current?.focus();
+                }}>
+                Add as project context
+              </button>
+            </div>;
+          })}
+        </li>)}</ul>
+      </div>}
+      {suggestions.researched && !suggestions.references?.length && (
+        <p role="status">No matching public reference was available. Add details from your own work in the field above.</p>
+      )}
       {!!suggestions.prompts.length && <div className="rb-option">
         <h4>Optional details you could add</h4>
         <ul>{suggestions.prompts.map((prompt) => <li key={prompt}>{prompt}</li>)}</ul>
@@ -193,7 +233,7 @@ function Projects({ api, entries, onChange, skills, toggleSkill }) {
             <Field label="Tools you used" value={project.tech} onChange={(tech) => replace(index, { ...project, tech })} />
           </div>
           <Field label="Repository or demo URL (optional)" max={500} value={project.live_url} onChange={(live_url) => replace(index, { ...project, live_url })} />
-          <ProjectBulletOptimizer api={api} value={(project.bullets || []).join("\n")}
+          <ProjectBulletOptimizer api={api} project={project} value={(project.bullets || []).join("\n")}
             onChange={(value) => replace(index, { ...project, description: "", bullets: lines(value) })}
             skills={skills} toggleSkill={toggleSkill} />
           <button className="rt-ghost" type="button" onClick={() => onChange(entries.filter((_, i) => i !== index))}>Remove project {index + 1}</button>
@@ -250,6 +290,26 @@ export default function ResumeBuilder({ api, active, onTailor }) {
     return () => controller.abort();
   }, [api]);
 
+  useEffect(() => {
+    const job = draft.job_description.trim();
+    if (!active || !job) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const form = new FormData();
+        form.append("job_description", job);
+        const data = await (await request(api, "roles", form, "POST", controller.signal)).json();
+        if (!controller.signal.aborted) setRoleSuggestions(data.roles || []);
+      } catch {
+        if (!controller.signal.aborted) setRoleSuggestions([]);
+      }
+    }, 400);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [active, api, draft.job_description]);
+
   const change = (next) => {
     setDraft(next);
     setReview(null);
@@ -304,7 +364,8 @@ export default function ResumeBuilder({ api, active, onTailor }) {
     setReview(data);
     const skills = data.analysis?.evidence
       .filter((item) => item.status === "not_yet")
-      .flatMap((item) => item.unsupported.length ? item.unsupported : [item.skill]);
+      .flatMap((item) => item.unsupported.length ? item.unsupported : [item.skill])
+      .filter((skill) => skill.toLowerCase() !== "testing");
     setSkillSuggestions({ jd: draft.job_description, options: [...new Set(skills || [])] });
   });
 
@@ -524,6 +585,13 @@ export default function ResumeBuilder({ api, active, onTailor }) {
               <Field label="Job description (optional)" area max={30000} value={draft.job_description}
                 onChange={(job_description) => change({ ...draft, job_description })}
                 placeholder="Paste a job description to check keyword fit" />
+              {!!roleSuggestions.length && <div className="rb-role-suggestions" aria-label="Suggested roles">
+                <span>{draft.job_description.trim() ? "Suggested from the job description" : "Suggested from your resume"}</span>
+                {roleSuggestions.map((suggestion) => <button type="button" className="rt-ghost" key={suggestion.title}
+                  onClick={() => change({ ...draft, target_role: suggestion.title })}>
+                  {suggestion.title}
+                </button>)}
+              </div>}
             </section>
             <div className="rb-grid">
               {BASICS.map(([label, key]) => <Field key={key} label={label} value={key === "name" ? resume.name : resume.contact[key]}
@@ -555,17 +623,11 @@ export default function ResumeBuilder({ api, active, onTailor }) {
             {!!resume.headline && <Field label="Headline (optional)" value={resume.headline} onChange={(headline) => edit({ headline })} />}
             <Field label="Professional Summary" area max={1000} value={resume.summary} onChange={(summary) => edit({ summary })} />
             <div className="rb-summary-help">
-              <p>Draft a summary from details you entered or imported. If you leave the role blank, Zenoxi suggests one when the resume supports it. Review and edit the result before exporting.</p>
+              <p>Draft a summary from details you entered or imported. If you leave the role blank, Zenoxi looks at the job description first. Review and edit the result before exporting.</p>
               <button type="button" className="rt-ghost" disabled={!ready || summaryBusy}
                 onClick={draftSummary}>{summaryBusy ? "Drafting summary…" : "Suggest role and draft summary"}</button>
               {summaryError && <p className="rt-error" role="alert">{summaryError}</p>}
-              {!!roleSuggestions.length && <div className="rb-role-suggestions" aria-label="Suggested roles">
-                <span>{draft.job_description.trim() ? "Target role from the job description" : "Suggested from your resume"}</span>
-                {roleSuggestions.map((suggestion) => <button type="button" className="rt-ghost" key={suggestion.title}
-                  onClick={() => change({ ...draft, target_role: suggestion.title })}>
-                  {suggestion.title}
-                </button>)}
-              </div>}
+
             </div>
             {!ready && <p>Add your name and at least one education, project, work, or skills entry to export.</p>}
             {needsProjectDetails && <p role="status">Add at least one bullet to each named project before exporting.</p>}
