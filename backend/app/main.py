@@ -347,7 +347,8 @@ async def send_message(chat_id: str, payload: SendMessageRequest, x_chat_key: st
 # ---------- Resume ATS tool ----------
 
 class TailorRequest(BaseModel):
-    resume_text: str = Field(min_length=50, max_length=60000)
+    resume_text: str = Field(default="", max_length=60000)
+    resume: dict | None = None
     job_description: str = Field(min_length=30, max_length=30000)
     candidate_type: Literal["fresher", "experienced"] = "fresher"
     project_name: str = Field(default="", max_length=100)
@@ -355,6 +356,7 @@ class TailorRequest(BaseModel):
     project_live_url: str = Field(default="", max_length=500)
     target_role: str = Field(default="", max_length=100)
     generation_id: UUID4 | None = None
+    confirmed_skills: list[str] = Field(default_factory=list, max_length=300)
 
 class DocxRequest(BaseModel):
     resume: dict
@@ -386,6 +388,7 @@ class BuilderSummaryRequest(BuilderDraft):
 
 
 class TailoredSkillReview(BuilderDraft):
+    source_text: str = Field(default="", max_length=60000)
     job_description: str = Field(min_length=30, max_length=30000)
     selected_skills: list[str] = Field(default_factory=list, max_length=300)
 
@@ -417,7 +420,7 @@ async def read_resume_text(file: UploadFile | None, resume_text: str | None) -> 
     if len(text) < 50:
         raise HTTPException(status_code=422, detail="Add your resume as a file or paste at least a few lines of it.")
     # PDF page markers aren't part of the resume itself.
-    return re.sub(r"^\[Page \d+\]\n", "", text, flags=re.M)
+    return resume_tool.expand_ligatures(re.sub(r"^\[Page \d+\]\n", "", text, flags=re.M))
 
 
 def validate_project_input(name: str, notes: str, url: str) -> tuple[str, str, str]:
@@ -501,7 +504,7 @@ async def preview_builder(payload: BuilderDraft, user: dict = Depends(current_us
     _, scale, pages = await asyncio.to_thread(resume_tool.render_builder_pdf, resume, payload.page_mode)
     if payload.page_mode == "one":
         resume = resume_tool.compact_builder_resume(resume)
-    text = resume_tool.resume_to_text(resume, builder_order=True)
+    text = resume_tool.resume_to_text(resume)
     return {
         "text": text, "layout": {"scale": scale, "one_page": pages == 1, "pages": pages},
         "analysis": resume_tool.analyze(text, payload.job_description) if len(payload.job_description.strip()) >= 30 else None,
@@ -623,19 +626,42 @@ async def resume_analyze(
     file: UploadFile | None = File(None),
     resume_text: str | None = Form(None, max_length=60000),
     project_notes: str = Form("", max_length=600),
+    builder_resume: str = Form("", max_length=60000),
     user: dict = Depends(current_user),
 ):
-    text = await read_resume_text(file, resume_text)
-    return {"resume_text": text, "analysis": resume_tool.analyze(text, job_description, project_notes)}
+    if builder_resume:
+        try:
+            draft = BuilderDraft.model_validate_json(builder_resume)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Open a valid Guided Resume Builder draft.") from exc
+        structured = resume_tool.clean_resume(
+            draft.resume, draft.resume.get("candidate_type", "fresher"), preserve_experience=True,
+        )
+        text = resume_tool.resume_to_text(structured)
+    else:
+        text = await read_resume_text(file, resume_text)
+    return {
+        "resume_text": text,
+        "analysis": resume_tool.analyze(text, job_description, project_notes),
+        "skill_choices": resume_tool.tailoring_skill_choices(text, job_description, project_notes),
+    }
 
 @app.post("/api/resume/tailor")
 async def resume_tailor(payload: TailorRequest, user: dict = Depends(current_user)):
     project_name, project_notes, live_url = validate_project_input(
         payload.project_name, payload.project_notes, payload.project_live_url
     )
-    suggested_roles = resume_tool.suggest_roles(payload.resume_text, payload.job_description)
+    builder_resume = None
+    if payload.resume is not None:
+        if len(json.dumps(payload.resume, ensure_ascii=False)) > 60000:
+            raise HTTPException(status_code=422, detail="Shorten the draft to 60,000 characters.")
+        builder_resume = resume_tool.clean_resume(payload.resume, payload.candidate_type, preserve_experience=True)
+        source = resume_tool.resume_to_text(builder_resume)
+    else:
+        source = await read_resume_text(None, payload.resume_text)
+    suggested_roles = resume_tool.suggest_roles(source, payload.job_description)
     target_role = normalize_target_role(payload.target_role or (suggested_roles[0]["title"] if suggested_roles else ""))
-    before = resume_tool.analyze(payload.resume_text, payload.job_description, project_notes)
+    before = resume_tool.analyze(source, payload.job_description, project_notes)
     if project_notes and any(
         resume_tool.contains_term(f"{project_name}\n{project_notes}", term)
         for item in before["evidence"]
@@ -643,40 +669,50 @@ async def resume_tailor(payload: TailorRequest, user: dict = Depends(current_use
         for term in resume_tool.job_skill_terms(skill)
     ):
         raise HTTPException(status_code=422, detail="Describe how you used the listed job skill in your project, or leave it out of your notes.")
-    messages = resume_tool.tailor_messages(
-        payload.resume_text, payload.job_description, before, payload.candidate_type, project_notes
-    )
-    last_error: Exception | None = None
-    for attempt in range(2):  # after unusable model output, retry on the default provider
-        try:
-            raw = await complete_resume(messages, temperature=0.3, prefer_ergo=attempt == 0)
-            tailored = resume_tool.clean_resume(resume_tool.parse_json(raw), payload.candidate_type, preserve_experience=True)
-            resume_tool.ground_tailoring_details(tailored, payload.resume_text)
-            if project_notes:
-                resume_tool.add_confirmed_project(tailored, project_name, project_notes, live_url)
-            resume_tool.ground_summary(tailored, payload.resume_text, payload.job_description, target_role, before)
-            verified_source = "\n".join((payload.resume_text, project_name, project_notes))
-            resume_tool.check_tailored_draft(tailored, verified_source, before, target_role)
-            if not (tailored["experience"] or tailored["education"] or tailored["skills"] or tailored["projects"]):
-                raise ValueError("Model returned an empty resume")
-            break
-        except (httpx.HTTPStatusError, httpx.RequestError) as exc:
-            logger.warning("Resume tailoring request failed provider=openrouter error_type=%s", type(exc).__name__)
-            status = 413 if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 413 else 502
-            raise HTTPException(status_code=status, detail=openrouter_error_message(exc))
-        except Exception as exc:
-            logger.warning("Resume tailoring returned unusable output: %s", type(exc).__name__)
-            last_error = exc
-            if isinstance(exc, ValueError):
-                messages = [*messages, {"role": "user", "content": "Try again. Keep exact source names and only source-backed skills and metrics."}]
+    if builder_resume is not None:
+        tailored = builder_resume
+        resume_tool.ground_summary(tailored, source, payload.job_description, target_role, before, target_lines=4)
+        if project_notes:
+            resume_tool.add_confirmed_project(tailored, project_name, project_notes, live_url)
     else:
-        raise HTTPException(status_code=502, detail=openrouter_error_message(last_error))
+        messages = resume_tool.tailor_messages(
+            source, payload.job_description, before, payload.candidate_type, project_notes
+        )
+        last_error: Exception | None = None
+        for attempt in range(2):  # after unusable model output, retry on the default provider
+            try:
+                raw = await complete_resume(messages, temperature=0.3, prefer_ergo=attempt == 0)
+                tailored = resume_tool.clean_resume(resume_tool.parse_json(raw), payload.candidate_type, preserve_experience=True)
+                resume_tool.ground_tailoring_details(tailored, source)
+                if project_notes:
+                    resume_tool.add_confirmed_project(tailored, project_name, project_notes, live_url)
+                resume_tool.ground_summary(tailored, source, payload.job_description, target_role, before, target_lines=4)
+                verified_source = "\n".join((source, project_name, project_notes))
+                resume_tool.check_tailored_draft(tailored, verified_source, before, target_role)
+                if not (tailored["experience"] or tailored["education"] or tailored["skills"] or tailored["projects"]):
+                    raise ValueError("Model returned an empty resume")
+                break
+            except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+                logger.warning("Resume tailoring request failed provider=openrouter error_type=%s", type(exc).__name__)
+                status = 413 if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 413 else 502
+                raise HTTPException(status_code=status, detail=openrouter_error_message(exc))
+            except Exception as exc:
+                logger.warning("Resume tailoring returned unusable output: %s", type(exc).__name__)
+                last_error = exc
+                if isinstance(exc, ValueError):
+                    messages = [*messages, {"role": "user", "content": "Try again. Keep exact source names and only source-backed skills and metrics."}]
+        else:
+            raise HTTPException(status_code=502, detail=openrouter_error_message(last_error))
 
     base_resume = resume_tool.compact_builder_resume(tailored)
-    choices = resume_tool.tailoring_required_skills(payload.resume_text, payload.job_description, project_notes)
-    selected = [item["skill"] for item in choices if item["supported"]]
+    choices = resume_tool.tailoring_skill_choices(source, payload.job_description, project_notes)
+    confirmed = {skill.casefold() for skill in payload.confirmed_skills}
+    selected = [item["skill"] for item in choices if item["supported"] or item["listed"]
+                or item["skill"].casefold() in confirmed
+                or any(resume_tool.contains_term(skill, item["skill"]) for group in tailored["skills"]
+                       for skill in group["items"])]
     resume_tool.apply_tailoring_skills(tailored, choices, selected)
-    result = await tailored_export_result(tailored, payload.job_description)
+    result = await tailored_export_result(tailored, payload.job_description, source=source)
     # Generated language cannot establish new evidence for the requirements.
     result["after"]["evidence"] = before["evidence"]
     await record_generated_resume(payload.generation_id)
@@ -684,9 +720,10 @@ async def resume_tailor(payload: TailorRequest, user: dict = Depends(current_use
             "required_skills": choices, "selected_skills": selected}
 
 
-async def tailored_export_result(resume: dict, jd: str = "") -> dict:
+async def tailored_export_result(resume: dict, jd: str = "", *, source: str = "") -> dict:
     resume = resume_tool.compact_builder_resume(resume)
-    _, scale, pages = await asyncio.to_thread(resume_tool.render_builder_pdf, resume, "one", builder_order=False)
+    resume = {**resume, "changes": resume_tool.tailoring_changes(resume, source)}
+    _, scale, pages = await asyncio.to_thread(resume_tool.render_builder_pdf, resume, "one")
     text = resume_tool.resume_to_text(resume)
     result = {"resume": resume, "text": text, "layout": {"scale": scale, "one_page": pages == 1, "pages": pages}}
     if jd:
@@ -699,9 +736,9 @@ async def review_tailored_skills(payload: TailoredSkillReview, user: dict = Depe
     resume = resume_tool.clean_resume(
         payload.resume, payload.resume.get("candidate_type", "fresher"), preserve_experience=True,
     )
-    choices = resume_tool.tailoring_required_skills("", payload.job_description)
+    choices = resume_tool.tailoring_skill_choices("", payload.job_description)
     resume_tool.apply_tailoring_skills(resume, choices, payload.selected_skills)
-    return await tailored_export_result(resume, payload.job_description)
+    return await tailored_export_result(resume, payload.job_description, source=payload.source_text)
 
 @app.post("/api/resume/tailor-general")
 async def resume_tailor_general(
@@ -728,7 +765,7 @@ async def resume_tailor_general(
             resume_tool.ground_tailoring_details(tailored, source_text)
             if project_notes:
                 resume_tool.add_confirmed_project(tailored, project_name, project_notes, live_url)
-            resume_tool.ground_summary(tailored, source_text, target_role=target_role)
+            resume_tool.ground_summary(tailored, source_text, target_role=target_role, target_lines=4)
             verified_source = "\n".join((source_text, project_name, project_notes))
             resume_tool.check_tailored_draft(tailored, verified_source, target_role=target_role)
             if not (tailored["experience"] or tailored["education"] or tailored["skills"] or tailored["projects"]):
@@ -744,7 +781,7 @@ async def resume_tailor_general(
     else:
         raise HTTPException(status_code=502, detail=openrouter_error_message(last_error))
 
-    result = await tailored_export_result(tailored)
+    result = await tailored_export_result(tailored, source=source_text)
     await record_generated_resume(generation_id)
     return {**result, "mode": "general"}
 
@@ -759,15 +796,13 @@ async def resume_docx(payload: DocxRequest, user: dict = Depends(current_user)):
         payload.resume, payload.resume.get("candidate_type", "fresher"),
         preserve_experience=payload.page_mode is not None or payload.tailored,
     )
+    page_mode = payload.page_mode or ("one" if payload.tailored else None)
     scale = None
-    if payload.page_mode:
-        _, scale, _ = await asyncio.to_thread(resume_tool.render_builder_pdf, resume, payload.page_mode)
-        if payload.page_mode == "one":
+    if page_mode:
+        _, scale, _ = await asyncio.to_thread(resume_tool.render_builder_pdf, resume, page_mode)
+        if page_mode == "one":
             resume = resume_tool.compact_builder_resume(resume)
-    elif payload.tailored:
-        _, scale, _ = await asyncio.to_thread(resume_tool.render_builder_pdf, resume, "one", builder_order=False)
-    data = await asyncio.to_thread(resume_tool.render_docx, resume, scale,
-                                   builder_order=payload.page_mode is not None)
+    data = await asyncio.to_thread(resume_tool.render_docx, resume, scale)
     return Response(
         content=data,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -781,11 +816,9 @@ async def resume_pdf(payload: DocxRequest, user: dict = Depends(current_user)):
         payload.resume, payload.resume.get("candidate_type", "fresher"),
         preserve_experience=payload.page_mode is not None or payload.tailored,
     )
-    if payload.page_mode:
-        data, scale, pages = await asyncio.to_thread(resume_tool.render_builder_pdf, resume, payload.page_mode)
-        one_page = pages == 1
-    elif payload.tailored:
-        data, scale, pages = await asyncio.to_thread(resume_tool.render_builder_pdf, resume, "one", builder_order=False)
+    page_mode = payload.page_mode or ("one" if payload.tailored else None)
+    if page_mode:
+        data, scale, pages = await asyncio.to_thread(resume_tool.render_builder_pdf, resume, page_mode)
         one_page = pages == 1
     else:
         data, scale, one_page = await asyncio.to_thread(resume_tool.render_pdf, resume)

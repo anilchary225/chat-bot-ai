@@ -25,6 +25,32 @@ Example Studio
 
 
 class ResumeEvidenceTests(unittest.TestCase):
+    def test_target_projection_counts_database_alternatives_once(self):
+        job = "Must have skills: Python\nMust have skills: MySQL or PostgreSQL\nMust have skills: Testing"
+        source = """Sample Candidate
+candidate@example.com | +1 415 555 0182 | https://example.com
+EDUCATION
+Engineering
+SKILLS
+Python
+EXPERIENCE
+- Built a Python service.
+"""
+        before = resume.analyze(source, job)
+        self.assertLess(before["score"], 81)
+        projection = before["target_projection"]
+        self.assertIn("MySQL or PostgreSQL", projection["keywords"])
+        self.assertIn("Testing", projection["keywords"])
+
+        after_source = source.replace("Python\nEXPERIENCE", "Python, PostgreSQL, Testing\nEXPERIENCE")
+        after = resume.analyze(after_source, job)
+        self.assertGreater(after["score"], before["score"])
+        self.assertGreater(after["score"], 80)
+        self.assertEqual(after["score"], projection["with_keywords"])
+
+        sparse = resume.analyze("Python", job)
+        self.assertLess(sparse["target_projection"]["with_all_keywords"], 81)
+
     def test_resume_role_suggestions_require_skills_from_each_group(self):
         roles = resume.suggest_roles("Built a ReactJS dashboard. Integrated REST APIs with MySQL. Used Git.")
         self.assertEqual(roles[0]["title"], "Full Stack Developer")
@@ -78,7 +104,7 @@ class ResumeEvidenceTests(unittest.TestCase):
         pdf, _, one_page = resume.render_pdf(cleaned)
         self.assertTrue(one_page)
         objective = extract_text("resume.pdf", pdf)["text"].split("PROFESSIONAL SUMMARY\n", 1)[1].split("\nPROJECTS", 1)[0]
-        self.assertEqual(len(objective.strip().splitlines()), 3)
+        self.assertEqual(len(objective.strip().splitlines()), 4)
         self.assertEqual(" ".join(objective.split()), draft["summary"])
 
     def test_fresher_objective_without_work_keeps_only_source_skills(self):
@@ -295,8 +321,9 @@ Python, MongoDB
                     extract_text("resume.pdf", pdf)["text"],
                     extract_text("resume.docx", resume.render_docx(draft))["text"],
                 ]
+                first, second = ("SKILLS", "PROJECTS") if candidate_type == "fresher" else ("PROJECTS", "SKILLS")
                 for text in texts:
-                    self.assertLess(text.index("PROJECTS"), text.index("SKILLS"))
+                    self.assertLess(text.index(first), text.index(second))
                     self.assertIn("Connected over SSH.", text)
                 self.assertIn("- Connected over SSH.", texts[1])
 
