@@ -17,6 +17,11 @@ const blank = () => ({
   },
   job_description: "", target_role: "", page_mode: "auto", step: "basics",
 });
+export const resumeProfileOrder = {
+  fresher: "Professional Summary → Education → Skills → Experience → Projects",
+  experienced: "Professional Summary → Experience → Projects → Technical Skills → Education",
+};
+
 const stages = [["basics", "Contact and education"], ["projects", "Skills and experience"], ["review", "Review and export"]];
 const emptyProject = { name: "", tech: "", live_url: "", bullets: [] };
 const lines = (value) => value.split("\n");
@@ -508,6 +513,7 @@ export default function ResumeBuilder({ api, active, onTailor }) {
               <select className="rt-text" value={resume.candidate_type} onChange={(event) => edit({ candidate_type: event.target.value })}>
                 <option value="fresher">Fresher</option><option value="experienced">Experienced</option>
               </select>
+              <small>{resumeProfileOrder[resume.candidate_type]}</small>
             </label>
             <section className="rb-target-job" aria-label="Target job">
               <h3>Target job (optional)</h3>
@@ -618,17 +624,15 @@ export default function ResumeBuilder({ api, active, onTailor }) {
                 <RequiredSkillProjection analysis={review.analysis} />
                 {!!review.analysis.missing.length && <p>Missing keywords: {review.analysis.missing.join(", ")}</p>}
                 <button type="button" className="rt-ghost"
-                  onClick={() => onTailor(review.text, draft.job_description, draft.target_role, resume.candidate_type)}>
+                  onClick={() => onTailor(exportResume, draft.job_description, draft.target_role, resume.candidate_type)}>
                   Open in ATS tailoring
                 </button>
               </div>}
             </>}
-            {(resume.activities.length > 0 || resume.personal.length > 0) && <details className="rb-coach">
-              <summary>Other imported details</summary>
+            {resume.activities.length > 0 && <details className="rb-coach">
+              <summary>Imported activities</summary>
               <Rows title="Activities" singular="Activity" entries={resume.activities}
                 fields={[["Title", "title"], ["Detail", "detail"]]} onChange={(activities) => edit({ activities })} />
-              <Rows title="Personal details" singular="Detail" entries={resume.personal}
-                fields={[["Label", "label"], ["Value", "value"]]} onChange={(personal) => edit({ personal })} />
             </details>}
           </>}
           <div className="rb-actions rb-navigation">
