@@ -276,3 +276,46 @@ CERTIFICATIONS
             results = await project_research.project_references("Course Notes", "")
             search.assert_awaited_once_with('"Course Notes"', limit=5)
         self.assertEqual([item["url"] for item in results], ["https://example.com/app"])
+
+    async def test_long_project_title_can_find_a_short_public_name(self):
+        from app import project_research
+
+        search_results = [
+            {"title": "Robotics work", "url": "https://example.com/hexatalk",
+             "snippet": "HEXA TALK uses speech recognition on a hexapod robot."},
+            {"title": "Generic hexapod", "url": "https://example.com/hexapod",
+             "snippet": "Hexapod robots can be voice controlled."},
+        ]
+        with patch.object(project_research, "web_search", AsyncMock(return_value=search_results)) as search:
+            results = await project_research.project_references(
+                "HEXA TALK to Enhance Human-Robot Interaction through Speech Recognition", "",
+            )
+            self.assertTrue(search.await_args.args[0].startswith('"HEXA TALK" '))
+        self.assertEqual([item["url"] for item in results], ["https://example.com/hexatalk"])
+
+    async def test_explicit_research_and_confirmed_context_update_the_suggestion(self):
+        from app import main
+
+        notes = (
+            "Built speech recognition to help users control a hexapod. "
+            "Tested voice commands with the robot. Reduced false commands during practice."
+        )
+        context = "The robot responds to spoken navigation commands."
+        references = [{"title": "HEXA TALK", "url": "https://example.com/project", "snippet": context}]
+        with (
+            patch.object(main, "project_references", AsyncMock(return_value=references)) as search,
+            patch.object(main, "complete_chat", AsyncMock(return_value='{"order":[0,1,2]}')),
+        ):
+            result = await main.optimize_builder_project(main.ProjectOptimizeRequest(
+                details=notes, project_name="HEXA TALK", research_by_name=True,
+            ), user={})
+            self.assertEqual(result["prompts"], [])
+            search.assert_awaited_once()
+            self.assertNotIn(context, " ".join(result["bullets"]))
+
+            confirmed = await main.optimize_builder_project(main.ProjectOptimizeRequest(
+                details=notes, confirmed_context=[context],
+            ), user={})
+            search.assert_awaited_once()
+        self.assertIn(f"Project context: {context}", confirmed["bullets"])
+        self.assertIn("Tested voice commands with the robot.", " ".join(confirmed["bullets"]))

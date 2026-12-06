@@ -117,7 +117,8 @@ function ProjectBulletOptimizer({ project, value, onChange, skills, toggleSkill,
   const [researchByName, setResearchByName] = useState(false);
   const canResearch = !!project.live_url?.trim() || (researchByName && !!project.name?.trim());
 
-  const optimize = async () => {
+  const optimize = async (confirmedContext = []) => {
+    const references = confirmedContext.length ? suggestions?.references : null;
     setBusy(true);
     setError("");
     setApplied(false);
@@ -127,10 +128,12 @@ function ProjectBulletOptimizer({ project, value, onChange, skills, toggleSkill,
         details: value.trim(),
         project_name: project.name || "",
         project_tools: project.tech || "",
-        project_url: project.live_url || "",
-        research_by_name: researchByName,
+        project_url: references ? "" : project.live_url || "",
+        research_by_name: !references && researchByName,
+        confirmed_context: confirmedContext,
       });
-      setSuggestions(await response.json());
+      const result = await response.json();
+      setSuggestions(references ? { ...result, references, confirmedContext, researched: true } : result);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -155,11 +158,11 @@ function ProjectBulletOptimizer({ project, value, onChange, skills, toggleSkill,
     ) : !!project.name?.trim() && (
       <label className="rb-field">
         <span><input type="checkbox" checked={researchByName} disabled={busy}
-          onChange={(event) => setResearchByName(event.target.checked)} /> Search this public project by name if more details are needed</span>
+          onChange={(event) => setResearchByName(event.target.checked)} /> Search online for this public project</span>
       </label>
     )}
     <div className="rb-actions">
-      <button type="button" className="rt-primary" disabled={busy || (value.trim().length < 15 && !canResearch)} onClick={optimize}>
+      <button type="button" className="rt-primary" disabled={busy || (value.trim().length < 15 && !canResearch)} onClick={() => optimize()}>
         {busy ? "Reviewing project details…" : value.trim().length < 15 ? "Find project references" : "AI optimize bullets"}
       </button>
     </div>
@@ -176,20 +179,17 @@ function ProjectBulletOptimizer({ project, value, onChange, skills, toggleSkill,
       </div>}
       {!!suggestions.references?.length && <div className="rb-option">
         <h4>Public project references</h4>
-        <p>Add an excerpt only if it accurately describes your project. Describe your own contribution in the same field.</p>
+        <p>Confirm an excerpt only if it describes your project. Zenoxi will regenerate the suggested bullets for you to review.</p>
         <ul>{suggestions.references.map((reference) => <li key={reference.url}>
           <a href={reference.url} target="_blank" rel="noopener noreferrer">{reference.title}</a>
           {reference.snippet.split("\n").filter(Boolean).map((excerpt, index) => {
-            const notes = [value.trim(), `Purpose: ${excerpt}`].filter(Boolean).join("\n");
+            const confirmed = suggestions.confirmedContext || [];
             return <div key={index}>
               <p>{excerpt}</p>
-              <button type="button" className="rt-ghost" disabled={value.includes(excerpt) || notes.length > 3000}
-                onClick={() => {
-                  onChange(notes);
-                  setSuggestions({ ...suggestions, bullets: [] });
-                  details.current?.focus();
-                }}>
-                Add as project context
+              <button type="button" className="rt-ghost"
+                disabled={value.includes(excerpt) || confirmed.includes(excerpt) || confirmed.length >= 3 || excerpt.length > 700}
+                onClick={() => optimize([...confirmed, excerpt])}>
+                Confirm and regenerate bullets
               </button>
             </div>;
           })}

@@ -406,6 +406,14 @@ class ProjectOptimizeRequest(BaseModel):
     project_tools: str = Field(default="", max_length=300)
     project_url: str = Field(default="", max_length=500)
     research_by_name: bool = False
+    confirmed_context: list[str] = Field(default_factory=list, max_length=3)
+
+    @field_validator("confirmed_context")
+    @classmethod
+    def limit_context(cls, excerpts: list[str]) -> list[str]:
+        if any(len(excerpt) > 700 for excerpt in excerpts):
+            raise ValueError("Each project reference must be at most 700 characters.")
+        return excerpts
 
 def openrouter_error_message(exc: Exception | None) -> str:
     if isinstance(exc, (httpx.HTTPStatusError, httpx.RequestError)):
@@ -591,14 +599,14 @@ async def project_coach(payload: ProjectCoachRequest, user: dict = Depends(curre
 async def optimize_builder_project(payload: ProjectOptimizeRequest, user: dict = Depends(current_user)):
     result = resume_tool.project_optimization(payload.details.strip(), payload.project_tools)
     bullets = result["bullets"]
-    research = bool(payload.project_url.strip() or payload.research_by_name)
-    if not bullets and not research:
+    research = payload.research_by_name or bool(payload.project_url.strip() and (not bullets or result["prompts"]))
+    if not bullets and not research and not any(excerpt.strip() for excerpt in payload.confirmed_context):
         raise HTTPException(status_code=422, detail="Describe something you personally built, fixed, or tested.")
     result["references"] = (
         await project_references(payload.project_name, payload.project_url)
-        if research and (not bullets or result["prompts"]) else []
+        if research else []
     )
-    result["researched"] = research and (not bullets or bool(result["prompts"]))
+    result["researched"] = research
     if len(bullets) > 1:
         messages = [
             {"role": "system", "content": (
@@ -620,7 +628,11 @@ async def optimize_builder_project(payload: ProjectOptimizeRequest, user: dict =
             pass
     project = {"bullets": result["bullets"]}
     resume_tool.format_project_bullets({"projects": [project]})
-    result["bullets"] = project["bullets"]
+    context = [" ".join(excerpt.split()) for excerpt in payload.confirmed_context if excerpt.strip()]
+    result["bullets"] = [
+        *project["bullets"],
+        *(f"Project context: {excerpt}" for excerpt in dict.fromkeys(context)),
+    ]
     return result
 
 
