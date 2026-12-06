@@ -73,9 +73,14 @@ async def project_references(name: str, public_url: str) -> list[dict]:
         except (httpx.HTTPError, TimeoutError):
             pass
 
+    # Resume project titles often append a purpose after the name used in public sources.
+    short_name = re.split(r"\s+to\s+", name, maxsplit=1, flags=re.I)[0]
+    qualifier = name[len(short_name):].strip().split()
+    qualifier = " ".join(qualifier[1:9]) if len(short_name.split()) > 1 else ""
+    search_name = short_name if len(short_name.split()) > 1 else name
     try:
         async with asyncio.timeout(8):
-            query = " ".join(part for part in (f'"{name}"' if name else "", url) if part)
+            query = " ".join(part for part in (f'"{search_name}"' if search_name else "", url or qualifier) if part)
             results = await web_search(query, limit=5)
     except (SearchError, TimeoutError):
         return []
@@ -87,8 +92,11 @@ async def project_references(name: str, public_url: str) -> list[dict]:
         if url:
             if candidate.rstrip("/") != url.rstrip("/") and not candidate.startswith(url.rstrip("/") + "/"):
                 continue
-        elif not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", item["title"], re.I):
-            continue
+        else:
+            listing = re.sub(r"[^\w]+", " ", f'{item["title"]} {item["snippet"]}').strip()
+            key = re.sub(r"[^\w]+", " ", search_name).strip()
+            if not key or not re.search(rf"(?<!\w){re.escape(key)}(?!\w)", listing, re.I):
+                continue
         if item["snippet"]:
             references.append({**item, "url": candidate})
     return references[:3]

@@ -786,6 +786,10 @@ def project_optimization(details: str, project_tools: str = "") -> dict:
     polished = []
     for fact in bullets:
         fact = re.sub(r"^I\s+(?=\w)", "", fact)
+        fact = re.sub(r"\b(?:seamless|advanced)(?=\s+(?:human[- ]robot|ASR|speech recognition))\s+", "", fact, flags=re.I)
+        fact = re.sub(r"^Integrated (?:a )?DNN for improved (.+)$",
+                      r"Integrated a deep neural network (DNN) to improve \1", fact, flags=re.I)
+        fact = re.sub(r"\bASR techniques\b", "automatic speech recognition (ASR)", fact, flags=re.I)
         fact = fact[0].upper() + fact[1:]
         polished.append(fact if fact.endswith((".", "!", "?")) else f"{fact}.")
 
