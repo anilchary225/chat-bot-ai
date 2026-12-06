@@ -115,10 +115,13 @@ function ProjectBulletOptimizer({ project, value, onChange, skills, toggleSkill,
   const [busy, setBusy] = useState(false);
   const [applied, setApplied] = useState(false);
   const [researchByName, setResearchByName] = useState(false);
+  const [sourceExcerpt, setSourceExcerpt] = useState("");
+  const [researchHint, setResearchHint] = useState("");
   const canResearch = !!project.live_url?.trim() || (researchByName && !!project.name?.trim());
 
   const optimize = async (confirmedContext = []) => {
-    const references = confirmedContext.length ? suggestions?.references : null;
+    const confirming = confirmedContext.length > 0;
+    const references = confirming ? suggestions?.references || [] : [];
     setBusy(true);
     setError("");
     setApplied(false);
@@ -128,12 +131,13 @@ function ProjectBulletOptimizer({ project, value, onChange, skills, toggleSkill,
         details: value.trim(),
         project_name: project.name || "",
         project_tools: project.tech || "",
-        project_url: references ? "" : project.live_url || "",
-        research_by_name: !references && researchByName,
+        project_url: confirming ? "" : project.live_url || "",
+        research_by_name: !confirming && researchByName,
+        research_hint: confirming ? "" : researchHint.trim(),
         confirmed_context: confirmedContext,
       });
       const result = await response.json();
-      setSuggestions(references ? { ...result, references, confirmedContext, researched: true } : result);
+      setSuggestions(confirming ? { ...result, references, confirmedContext, researched: true } : result);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -160,6 +164,10 @@ function ProjectBulletOptimizer({ project, value, onChange, skills, toggleSkill,
         <span><input type="checkbox" checked={researchByName} disabled={busy}
           onChange={(event) => setResearchByName(event.target.checked)} /> Search online for this public project</span>
       </label>
+    )}
+    {researchByName && !project.live_url?.trim() && (
+      <Field label="Public author or team (optional)" max={100} value={researchHint}
+        onChange={setResearchHint} placeholder="A collaborator or organization named in a public source" />
     )}
     <div className="rb-actions">
       <button type="button" className="rt-primary" disabled={busy || (value.trim().length < 15 && !canResearch)} onClick={() => optimize()}>
@@ -195,8 +203,25 @@ function ProjectBulletOptimizer({ project, value, onChange, skills, toggleSkill,
           })}
         </li>)}</ul>
       </div>}
-      {suggestions.researched && !suggestions.references?.length && (
-        <p role="status">No matching public reference was available. Add details from your own work in the field above.</p>
+      {suggestions.researched && !suggestions.references?.length && !suggestions.confirmedContext?.length && (
+        <div className="rb-option">
+          <p role="status">{suggestions.research_unavailable
+            ? "The search providers didn’t respond. Your project notes are still available."
+            : "The search didn’t find a public source that matches this project."}</p>
+          {!!project.name?.trim() && <a className="rt-ghost" target="_blank" rel="noopener noreferrer"
+            href={`https://www.google.com/search?${new URLSearchParams({ q: project.name.trim() })}`}>
+            Search on Google
+          </a>}
+          <details>
+            <summary>Add an excerpt from a public source</summary>
+            <Field label="Excerpt that describes your project" area max={700}
+              value={sourceExcerpt} onChange={setSourceExcerpt} />
+            <button type="button" className="rt-ghost" disabled={!sourceExcerpt.trim()}
+              onClick={() => optimize([sourceExcerpt.trim()])}>
+              Confirm and regenerate bullets
+            </button>
+          </details>
+        </div>
       )}
       {!!suggestions.prompts.length && <div className="rb-option">
         <h4>Optional details you could add</h4>

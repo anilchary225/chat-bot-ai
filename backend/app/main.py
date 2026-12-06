@@ -406,6 +406,7 @@ class ProjectOptimizeRequest(BaseModel):
     project_tools: str = Field(default="", max_length=300)
     project_url: str = Field(default="", max_length=500)
     research_by_name: bool = False
+    research_hint: str = Field(default="", max_length=100)
     confirmed_context: list[str] = Field(default_factory=list, max_length=3)
 
     @field_validator("confirmed_context")
@@ -602,11 +603,18 @@ async def optimize_builder_project(payload: ProjectOptimizeRequest, user: dict =
     research = payload.research_by_name or bool(payload.project_url.strip() and (not bullets or result["prompts"]))
     if not bullets and not research and not any(excerpt.strip() for excerpt in payload.confirmed_context):
         raise HTTPException(status_code=422, detail="Describe something you personally built, fixed, or tested.")
-    result["references"] = (
-        await project_references(payload.project_name, payload.project_url)
-        if research else []
-    )
+    result["references"] = []
     result["researched"] = research
+    if research:
+        try:
+            if payload.research_hint.strip():
+                result["references"] = await project_references(
+                    payload.project_name, payload.project_url, hint=payload.research_hint,
+                )
+            else:
+                result["references"] = await project_references(payload.project_name, payload.project_url)
+        except SearchError:
+            result["research_unavailable"] = True
     if len(bullets) > 1:
         messages = [
             {"role": "system", "content": (

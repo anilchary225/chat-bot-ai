@@ -274,24 +274,68 @@ CERTIFICATIONS
         ]
         with patch.object(project_research, "web_search", AsyncMock(return_value=search_results)) as search:
             results = await project_research.project_references("Course Notes", "")
-            search.assert_awaited_once_with('"Course Notes"', limit=5)
+            search.assert_awaited_once_with('"Course Notes"', limit=8)
         self.assertEqual([item["url"] for item in results], ["https://example.com/app"])
 
-    async def test_long_project_title_can_find_a_short_public_name(self):
+    async def test_long_project_title_can_find_a_matching_short_public_name(self):
         from app import project_research
 
-        search_results = [
-            {"title": "Robotics work", "url": "https://example.com/hexatalk",
-             "snippet": "HEXA TALK uses speech recognition on a hexapod robot."},
-            {"title": "Generic hexapod", "url": "https://example.com/hexapod",
-             "snippet": "Hexapod robots can be voice controlled."},
-        ]
-        with patch.object(project_research, "web_search", AsyncMock(return_value=search_results)) as search:
+        unrelated = {"title": "HEXA TALK leadership meetup", "url": "https://example.com/event",
+                     "snippet": "A business networking event."}
+        matching = {"title": "Robotics work", "url": "https://example.com/hexatalk",
+                    "snippet": "HEXA TALK uses speech recognition on a hexapod robot."}
+        with patch.object(project_research, "web_search", AsyncMock(
+            side_effect=[project_research.SearchError(), [unrelated], [matching, unrelated]],
+        )) as search:
             results = await project_research.project_references(
                 "HEXA TALK to Enhance Human-Robot Interaction through Speech Recognition", "",
             )
-            self.assertTrue(search.await_args.args[0].startswith('"HEXA TALK" '))
+            self.assertEqual(search.await_count, 3)
+            self.assertTrue(any(call.args == ('"HEXA TALK"',) for call in search.await_args_list))
         self.assertEqual([item["url"] for item in results], ["https://example.com/hexatalk"])
+
+    async def test_public_author_can_disambiguate_the_project(self):
+        import httpx
+
+        from app import project_research
+
+        excerpt = "Hexa Talk using ANN and DNN for the hexapod robot."
+        response = httpx.Response(
+            200,
+            headers={"Content-Type": "text/event-stream"},
+            text='event: message\ndata: ' + json.dumps({
+                "id": 1, "result": {"content": [{"type": "text", "text": (
+                    "Title: Robotics Team\nURL: https://example.com/team\nHighlights:\n"
+                    f"Earlier project\n{excerpt}\n"
+                )}]},
+            }),
+            request=httpx.Request("POST", "https://mcp.exa.ai/mcp"),
+        )
+        with (
+            patch.object(httpx.AsyncClient, "post", AsyncMock(return_value=response)) as post,
+            patch.object(project_research, "web_search", AsyncMock()) as primary,
+        ):
+            references = await project_research.project_references(
+                "HEXA TALK to Enhance Human-Robot Interaction through Speech Recognition",
+                "", hint="Robotics Team",
+            )
+            self.assertEqual(post.await_args.kwargs["json"]["params"]["arguments"]["query"],
+                             "Robotics Team HEXA TALK publication")
+            primary.assert_not_awaited()
+        self.assertEqual(references, [
+            {"title": "Robotics Team", "url": "https://example.com/team", "snippet": excerpt},
+        ])
+
+    async def test_unavailable_project_research_retains_bullets(self):
+        from app import main
+
+        with patch.object(main, "project_references", AsyncMock(side_effect=main.SearchError())):
+            response = await main.optimize_builder_project(main.ProjectOptimizeRequest(
+                details="Built a speech recognition tool.", project_name="HEXA TALK", research_by_name=True,
+            ), user={})
+        self.assertTrue(response["research_unavailable"])
+        self.assertEqual(response["references"], [])
+        self.assertEqual(response["bullets"], ["Built a speech recognition tool."])
 
     async def test_explicit_research_and_confirmed_context_update_the_suggestion(self):
         from app import main
