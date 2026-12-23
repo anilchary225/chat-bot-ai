@@ -35,6 +35,10 @@ jobs:
 
       - name: Run backend tests
         working-directory: backend
+        env:
+          # Settings requires a MongoDB URI at import time. Tests mock database
+          # access, so CI uses a non-routable local URI and never touches prod.
+          MONGODB_URI: mongodb://127.0.0.1:27017/zenoxi_ci_tests
         run: python -m unittest discover -s tests -p "test_*.py" -v
 
       - name: Set up Node.js
