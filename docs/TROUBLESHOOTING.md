@@ -6,14 +6,15 @@ Problems seen while building and running Zenoxi, with their causes and fixes.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| "Couldn't connect to Zenoxi" banner | Backend asleep, down, or `VITE_API_URL` wrong | Open `/api/health` and wait up to a minute for Render to wake; check `VITE_API_URL` and redeploy Vercel. |
-| Browser console shows a CORS error | Frontend domain not allowed | Set `FRONTEND_ORIGIN` on Render to the exact site origin (scheme + host, no trailing slash). |
-| New features missing after a push | Render deployed an older commit | In the deploy log check `Checking out commit …`; use **Manual Deploy → Deploy latest commit**; turn on Auto-Deploy. |
+| "Couldn't connect to Zenoxi" banner | Primary backend, proxy or database unavailable | Check Vercel deployment and `/api/health`. If EC2 is down, verify Vercel's configured Render fallback and check Render health before switching traffic. |
+| Browser console shows a CORS error | Frontend origin not allowed, often on a direct upload | Set `FRONTEND_ORIGIN` on the backend serving the request to the exact site origin (scheme + host, no trailing slash). |
+| New feature pages are missing after a push | Vercel build not complete or route rewrite missing | Check the Vercel production deployment commit and `frontend/vercel.json`; verify `/guided-resume-builder` and `/project-coach` return the app. |
+| API requests return proxy errors | `EC2_API_ORIGIN`, `RENDER_API_ORIGIN`, or proxy signing secret mismatch | Verify the Vercel server-side values match the active backend configuration, then redeploy Vercel. Do not put the shared secret in a `VITE_` variable. |
 | Blank white page after an action | A component crashed, or an exit animation stalled | Check the browser console; see the `AnimatePresence` note in [Development](DEVELOPMENT.md#conventions). |
 | "OpenRouter's free usage limit was reached" | About 50 free requests a day | Wait for the reset, or add credit to OpenRouter. |
 | Signed out unexpectedly | Session expired (30 days) or `AUTH_SECRET` changed | Sign in again. |
-| `/admin`, `/agents` or `/resume` shows Vercel's 404 page | Rewrites point to `/index.html`, which clean URLs redirect | In `frontend/vercel.json` the rewrite destination must be `/`. |
-| **Admin** missing from the sidebar | Email not in `ADMIN_EMAILS`, Render not redeployed yet, or an old version without the sign-in fix | Set `ADMIN_EMAILS` to the exact sign-in email, wait for the redeploy, then reload the page. |
+| `/admin`, `/agents`, `/resume`, `/guided-resume-builder` or `/project-coach` shows Vercel's 404 | Rewrite missing or points to `/index.html`, which clean URLs redirect | In `frontend/vercel.json`, route the SPA path to `/` and redeploy Vercel. |
+| **Admin** missing from the sidebar | Email not in `ADMIN_EMAILS` on the backend serving requests, or stale frontend | Set `ADMIN_EMAILS` on the active backend, deploy that service, then reload. |
 
 ## Sign-in
 
@@ -41,6 +42,10 @@ Problems seen while building and running Zenoxi, with their causes and fixes.
 | "Couldn't read this Word file" | Old `.doc` format | Save as `.docx`. |
 | Resume tailoring fails | The free model returned invalid JSON twice, or the quota ran out | Try again later; check the OpenRouter limit. |
 | Resume PDF says "longer than 1 page" | Very long resume even at the smallest scale | Shorten bullets or project descriptions. |
+| Guided builder won't save a draft | Sign-in expired or another tab saved a newer revision | Sign in again; reload the saved draft before editing in multiple tabs. |
+| Summary suggestions look generic | Target role/job description is empty or resume evidence is sparse | Add a target role, paste the job description, and include concrete source-backed projects or experience. Review all wording. |
+| Project Coach asks for more details | Problem or outcome evidence wasn't included | Add what problem the project addressed and what changed; use numbers only if measured. |
+| Landing usage counts do not change | Visit event was already counted for this tab, browser storage is unavailable, or analytics write failed | Reload in a new session and check `/api/site-stats`; counts are best-effort anonymous event totals, not live unique-user analytics. |
 
 ## Website Agents and scheduled jobs
 

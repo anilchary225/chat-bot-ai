@@ -5,6 +5,24 @@ All notable changes to Zenoxi are listed here. The format follows
 
 ## [Unreleased]
 
+### Website agents and account settings
+
+- Preserve drafts when minimizing chat and recover from interrupted replies. Limit sandbox history to 20 entries.
+- Use saved policy wording for direct title matches and filter repeated policy labels.
+- Validate email recipients, show the saved address and block manual reports while the recipient has unsaved changes.
+- Separate account activity and encrypted model preferences by user. Update mobile chat controls, dictation, workspace navigation and resume draft controls.
+
+### Added
+- Guided Resume Builder with upload or manual entry, a target role and optional job description, resume-grounded role suggestions and professional summary, saved drafts, an A4 preview, ATS analysis and PDF/DOCX export.
+- Project Coach for turning verified project problem, work and outcome notes into concise resume bullets and follow-up questions for missing evidence.
+- Public SEO pages at `/guided-resume-builder` and `/project-coach`, with matching Vercel rewrites, metadata, landing-page links and sitemap entries.
+- Anonymous deduplicated landing-page counts for visits and successfully generated resumes.
+
+### Changed
+- Landing-page feature cards, FAQs, Resume Tools popup and public copy now explain the guided builder and Project Coach.
+- EC2 is the primary backend and Render remains the backup; Vercel serves the frontend and same-origin API proxy.
+- Resume summaries, project evidence checks, and A4 preview/export are available in the guided builder flow.
+
 ## [0.6.0] - 2026-11-14
 
 ### Added

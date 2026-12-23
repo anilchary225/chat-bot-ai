@@ -222,8 +222,8 @@
   function renderPanel() {
     body = h("div", { class: "body", "aria-live": "polite" });
     input = h("textarea", { rows: "1", placeholder: t("placeholder"), "aria-label": "Message",
-      oninput: function () { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 110) + "px"; sendBtn.disabled = !input.value.trim() || busy; },
-      onkeydown: function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitInput(); } } });
+      oninput: function () { input.setCustomValidity(""); input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 110) + "px"; sendBtn.disabled = !input.value.trim() || busy; },
+      onkeydown: function (e) { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submitInput(); } } });
     sendBtn = h("button", { class: "send", type: "button", "aria-label": "Send", text: "➤", onclick: submitInput });
     sendBtn.disabled = true;
     var form = config.form || {};
@@ -259,7 +259,10 @@
       body.appendChild(chips);
     }
     scroll();
-    setTimeout(function () { input.focus(); }, 150);
+    panel.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape") event.stopPropagation();
+    });
+    if (open) input.focus({ preventScroll: true });
   }
 
   function addBubble(role, content, cls) {
@@ -270,12 +273,35 @@
   }
   function scroll() { if (body) body.scrollTop = body.scrollHeight; }
 
+  var polling = false;
+  setInterval(async function () {
+    if (!open || !conversationId || busy || polling || document.hidden) return;
+    polling = true;
+    try {
+      var res = await fetch(API + "/api/public/agents/" + encodeURIComponent(KEY) + "/replies", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ visitor_id: visitorId, conversation_id: conversationId })
+      });
+      if (!res.ok) return;
+      var replies = await res.json();
+      replies.forEach(function (reply) {
+        if (messages.some(function (m) { return m.id === reply.id; })) return;
+        messages.push({ id: reply.id, role: "assistant", content: reply.content });
+        addBubble("assistant", reply.content);
+        save();
+      });
+    } catch (_) {} finally { polling = false; }
+  }, 15000);
+
   function toggle() {
     open = !open;
     hideBubble();
     launcher.classList.toggle("close", open);
     launcher.setAttribute("aria-label", open ? "Close chat" : "Open chat with " + config.name);
-    if (open) renderPanel(); else if (panel) { panel.remove(); panel = null; body = null; }
+    // Keep the same form, draft and stream target when the visitor minimizes chat.
+    if (!panel) renderPanel();
+    panel.style.display = open ? "" : "none";
+    if (open) scroll();
   }
 
   function clearSuggestions() {
@@ -286,8 +312,14 @@
   function submitInput() {
     var text = input.value.trim();
     if (!text || busy) return;
+    if (text.length > 2000) {
+      input.setCustomValidity("Please keep your message under 2,001 characters.");
+      input.reportValidity();
+      return;
+    }
     clearSuggestions();
     input.value = ""; input.style.height = "auto"; sendBtn.disabled = true;
+    input.focus({ preventScroll: true });
     if (chatForm) return chatFormAnswer(text);
     ask(text);
   }
@@ -298,15 +330,18 @@
     messages.push({ role: "user", content: text }); addBubble("user", text); save();
     var el = addBubble("assistant", "");
     el.innerHTML = '<span class="dots"><i></i><i></i><i></i></span>';
-    var answer = "";
+    var answer = "", complete = false;
+    var controller = new AbortController();
+    var timeout = setTimeout(function () { controller.abort(); }, 95000);
     fetch(API + "/api/public/agents/" + encodeURIComponent(KEY) + "/chat", {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ visitor_id: visitorId, conversation_id: conversationId, message: text, page_url: pageUrl() }),
     }).then(function (res) {
       if (!res.ok) return res.json().catch(function () { return {}; }).then(function (d) { throw new Error(typeof d.detail === "string" ? d.detail : "Something went wrong. Please try again."); });
       var reader = res.body.getReader(), dec = new TextDecoder(), buf = "";
       function pump() {
         return reader.read().then(function (r) {
+          if (r.done && !complete) throw new Error(t("offline"));
           if (r.done) return;
           buf += dec.decode(r.value, { stream: true });
           var lines = buf.split("\n"); buf = lines.pop() || "";
@@ -316,18 +351,22 @@
             if (ev.type === "conversation") { conversationId = ev.conversation_id; save(); }
             else if (ev.type === "token") { answer += ev.content; el.innerHTML = md(answer) || '<span class="dots"><i></i><i></i><i></i></span>'; scroll(); }
             else if (ev.type === "final") {
-              answer = ev.content; el.innerHTML = md(answer);
+              complete = true; answer = ev.content; el.innerHTML = md(answer);
               messages.push({ role: "assistant", content: answer }); save();
-              if (ev.show_form) setTimeout(showForm, 400);
+              if (ev.show_form && !input.value && !chatForm) showForm();
             } else if (ev.type === "error") throw new Error(ev.message);
           });
-          return pump();
+          if (!complete) return pump();
         });
       }
       return pump();
     }).catch(function (err) {
-      el.className = "msg err"; el.textContent = err.message || t("offline");
-    }).then(function () { busy = false; if (input) sendBtn.disabled = !input.value.trim(); scroll(); });
+      if (!input.value) {
+        input.value = text;
+        input.dispatchEvent(new Event("input"));
+      }
+      el.className = "msg err"; el.textContent = err.name === "AbortError" ? t("offline") : err.message || t("offline");
+    }).finally(function () { clearTimeout(timeout); busy = false; if (input) sendBtn.disabled = !input.value.trim(); scroll(); });
   }
 
   // ---------- inquiry form ----------
@@ -393,7 +432,7 @@
     body.appendChild(card);
     scroll();
     var first = inputs[(f.fields || [])[0] && f.fields[0].key];
-    if (first) first.focus();
+    if (first && open && !input.value) first.focus({ preventScroll: true });
   }
 
   // conversational style: ask one field at a time in the chat

@@ -52,6 +52,32 @@ versions, and anything recent.
 
 The score is an estimate; every company's ATS works a little differently. Your resume isn't stored.
 
+## Guided Resume Builder
+
+Open [Guided Resume Builder](https://zenoxi.vercel.app/guided-resume-builder), or choose it from the landing page.
+Sign in to save a draft between sessions. You can import a PDF, DOCX or text resume, or begin with the form and enter
+your details manually. Add a target job title and, when available, paste the job description. The target role can be
+entered whether or not you uploaded a resume. If you leave it blank, Zenoxi can suggest likely roles from resume
+evidence. It uses the target role and optional job description to shape an editable **Professional Summary** around
+your goal, what you have built, and how that evidence fits the role. Education remains in its own section rather than
+being repeated as filler in the summary; review every suggestion before using it.
+
+Move through contact and education, skills and experience, then review and export. The live preview uses A4 paper
+proportions and reports whether the resume fits on one page. Generated resumes put Projects before Skills and use
+concise, source-grounded bullets that explain the project problem, your work and the result when those facts are
+available. Use PDF or Word export after reviewing the content and links. Avoid adding skills, outcomes, metrics or
+responsibilities unless you can verify them.
+
+## Project Coach
+
+Open [Project Coach](https://zenoxi.vercel.app/project-coach) from the landing page or Resume Tools popup. Describe
+the problem, what you personally built or fixed, and the outcome. Zenoxi can suggest concise action-led bullets and
+ask for details where the evidence is missing. Only include measurements and results you actually recorded; review
+and edit the bullets before adding them to a resume.
+
+The landing page displays aggregate visit and successful resume-generation counts. These are anonymous usage totals,
+not a count of unique people or a promise of hiring outcomes.
+
 ## Website Agents: an AI assistant for your own website
 
 1. Open **Website Agents** in the sidebar → **Create a new agent**. Enter your business name and website (optional).
@@ -127,3 +153,13 @@ can open it.
 - Delete any chat (and its files) from the sidebar.
 - To delete your whole account, see **https://zenoxi.vercel.app/data-deletion**.
 - Details: **https://zenoxi.vercel.app/privacy**.
+
+## Website agent messages and email
+
+In **Emails Setup**, enter the address for lead alerts and reports, choose **Save** and check **Current recipient**. Clear the address and save to use your sign-in address. The new lead switch controls immediate alerts. Scheduled reports have a separate frequency. Visitor confirmations go to visitors who consent. Changing the alert address leaves account sign-in emails unchanged.
+
+Minimizing an embedded chat keeps your draft on the current page. If a reply is interrupted, check the input before retrying. A newer draft takes precedence. The Test Sandbox keeps earlier messages visible while sending only recent context.
+
+## Custom AI providers
+
+Open **API & Custom Models** for the feature you want to configure. Save a provider, model and key separately for chat, resumes or website agents. Re-enter any key previously saved only in this browser. The old browser settings were shared across logins and cannot be assigned safely to an account. Remove a saved key to return to the managed provider.

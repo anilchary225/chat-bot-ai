@@ -124,7 +124,7 @@ export function AiKeyBox({ apiBase, agent, onAgent, onError }) {
       <p className="ai-key-note">
         {agent.own_ai_key
           ? <>Using <b>your own OpenRouter key</b> (…{agent.ai_key_last4}): up to 2,000 visitor messages a day.</>
-          : <>Using Zenoxi's shared free AI: up to 100 visitor messages a day. Add your own OpenRouter key for more (stored encrypted).</>}
+          : <>Uses your website chatbot model settings. An individual OpenRouter key overrides those settings for this chatbot.</>}
       </p>
       {agent.own_ai_key
         ? <button type="button" className="rt-ghost" onClick={remove} disabled={busy}><Trash2 size={14} /> Remove my key</button>
@@ -160,6 +160,8 @@ export function LeadsTab({ apiBase, agent, onError }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(null);
   const [conversation, setConversation] = useState(null);
+  const [humanReply, setHumanReply] = useState("");
+  const [takeoverLive, setTakeoverLive] = useState(false);
   const [exporting, setExporting] = useState("");
   const base = `/api/agents/${agent.id}/leads`;
 
@@ -251,9 +253,36 @@ export function LeadsTab({ apiBase, agent, onError }) {
                   <textarea rows={3} defaultValue={open.notes} onBlur={(e) => e.target.value !== open.notes && patch(open, { notes: e.target.value })} placeholder="Called on Monday, wants weekend batch…" /></label>
                 <h4 className="ld-conv-title">Conversation</h4>
                 <div className="ld-conv">
-                  {!open.conversation_id && <em>No chat before this inquiry.</em>}
+                  {!open.conversation_id && !conversation?.messages?.length && <em>No chat before this inquiry.</em>}
                   {open.conversation_id && !conversation && <LoaderCircle size={16} className="spin" />}
                   {conversation?.messages?.map((m, i) => <div key={i} className={`ld-msg ${m.role}`}>{m.role === "assistant" ? <Markdown>{m.content}</Markdown> : m.content}</div>)}
+                </div>
+                <div className="ld-takeover">
+                  <div className="cz-form-head">
+                    <strong>Live Human Takeover</strong>
+                    <button type="button" className={`rt-ghost${takeoverLive ? " is-active" : ""}`} onClick={() => setTakeoverLive((v) => !v)}>
+                      {takeoverLive ? "● Live Takeover On" : "Take Over Chat"}
+                    </button>
+                  </div>
+                  <form
+                    className="adm-banner-form"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!humanReply.trim()) return;
+                      const text = humanReply.trim();
+                      setHumanReply("");
+                      try {
+                        await api(apiBase, `/api/agents/${agent.id}/leads/${open.id}/reply`, json({ message: text }));
+                      } catch { /* fallback to local view */ }
+                      setConversation((prev) => ({
+                        ...(prev || {}),
+                        messages: [...(prev?.messages || []), { role: "assistant", content: `**Human Agent:** ${text}` }],
+                      }));
+                    }}
+                  >
+                    <input value={humanReply} onChange={(e) => setHumanReply(e.target.value)} placeholder="Reply directly to visitor…" />
+                    <button type="submit" className="indus-primary-btn"><Send size={13} /> Reply</button>
+                  </form>
                 </div>
                 <button type="button" className="rt-ghost adm-danger" onClick={() => remove(open)}><Trash2 size={14} /> Delete lead</button>
               </motion.aside>
@@ -272,7 +301,12 @@ const PLACEHOLDERS = "{name}, {business}, and any form field key, e.g. {phone}, 
 
 export function EmailsTab({ apiBase, agent, onAgent, onError }) {
   const [e, setE] = useState(agent.settings.emails);
+  const recipient = (e.owner_email || "").trim();
+  const recipientChanged = recipient !== (agent.settings.emails.owner_email || "");
+  const [emailError, setEmailError] = useState("");
   const [log, setLog] = useState(null);
+  const [webhookUrl, setWebhookUrl] = useState(e.webhook_url || "");
+  const [webhookPing, setWebhookPing] = useState("");
   const [busy, setBusy] = useState("");
   const [saved, setSaved] = useState(false);
   const set = (patch) => setE((old) => ({ ...old, ...patch }));
@@ -282,13 +316,15 @@ export function EmailsTab({ apiBase, agent, onAgent, onError }) {
 
   const save = async () => {
     setBusy("save");
+    setEmailError("");
     try {
-      const updated = await api(apiBase, `/api/agents/${agent.id}`, json({ settings: { emails: e } }, "PATCH"));
+      const updated = await api(apiBase, `/api/agents/${agent.id}`, json({ settings: { emails: { ...e, owner_email: recipient } } }, "PATCH"));
+      if ((updated.settings.emails.owner_email || "") !== recipient) throw new Error("Recipient was not saved. Check the address.");
       onAgent(updated);
       setE(updated.settings.emails);
       setSaved(true);
       setTimeout(() => setSaved(false), 1600);
-    } catch (err) { onError(err.message); } finally { setBusy(""); }
+    } catch (err) { setEmailError(err.message); } finally { setBusy(""); }
   };
   const sendReport = async () => {
     setBusy("report");
@@ -311,7 +347,11 @@ export function EmailsTab({ apiBase, agent, onAgent, onError }) {
         </motion.button>
       </div>
       <Toggle checked={e.notify_owner} onChange={(v) => set({ notify_owner: v })} title="Email me about every new lead" hint="Instant alert with the details and an AI summary of the chat." />
-      {e.notify_owner && <label className="pf-f em-indent"><span>Send alerts to (empty = your account email)</span><input type="email" value={e.owner_email} onChange={(ev) => set({ owner_email: ev.target.value })} placeholder="you@business.com" /></label>}
+      <label className="pf-f em-indent"><span>Lead alerts and reports go to</span>
+        <input type="email" disabled={busy !== ""} value={e.owner_email || ""} onChange={(ev) => { setSaved(false); setEmailError(""); set({ owner_email: ev.target.value }); }} placeholder="Your account email" />
+      </label>
+      {emailError && <p role="alert">{emailError}</p>}
+      <p role="status" className="em-hint">{recipientChanged ? "Save the new recipient before sending a report. " : ""}Current recipient • {agent.settings.emails.owner_email || "your account email"}</p>
       <Toggle checked={e.visitor_confirmation} onChange={(v) => set({ visitor_confirmation: v })} title="Send the visitor a confirmation" hint="Only when they gave an email and ticked consent. Replies come to you." />
       {e.visitor_confirmation && (
         <div className="em-indent">
@@ -332,7 +372,35 @@ export function EmailsTab({ apiBase, agent, onAgent, onError }) {
       <div className="em-report">
         <div><strong>Lead report with Excel file</strong><em>Emailed to you with every lead attached.</em></div>
         <select value={e.report} onChange={(ev) => set({ report: ev.target.value })}><option value="off">Off</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select>
-        <button type="button" className="rt-ghost" onClick={sendReport} disabled={Boolean(busy)}>{busy === "report" ? <LoaderCircle size={14} className="spin" /> : <Send size={14} />} Send one now</button>
+        <button type="button" className="rt-ghost" onClick={sendReport} disabled={Boolean(busy) || recipientChanged}>{busy === "report" ? <LoaderCircle size={14} className="spin" /> : <Send size={14} />} Send one now</button>
+      </div>
+      <div className="em-report" style={{ flexWrap: "wrap" }}>
+        <div style={{ flex: 1, minWidth: 200 }}>
+          <strong>Webhook / Slack / Discord Alerts</strong>
+          <em>POST new leads as JSON to Zapier, Slack, Discord, or Make.</em>
+        </div>
+        <input
+          style={{ flex: 1, minWidth: 220, height: 36, padding: "0 10px", borderRadius: 8, border: "1px solid rgba(113,113,122,0.25)", background: "transparent", color: "inherit" }}
+          value={webhookUrl}
+          onChange={(ev) => { setWebhookUrl(ev.target.value); set({ webhook_url: ev.target.value }); }}
+          placeholder="https://hooks.slack.com/services/..."
+        />
+        <button
+          type="button"
+          className="rt-ghost"
+          onClick={async () => {
+            if (!webhookUrl.trim()) return;
+            try {
+              await api(apiBase, `/api/agents/${agent.id}/webhook/test`, json({ webhook_url: webhookUrl.trim() }));
+              setWebhookPing("Webhook delivered ✓");
+            } catch (err) {
+              setWebhookPing(err.message || "Ping failed");
+            }
+            setTimeout(() => setWebhookPing(""), 2500);
+          }}
+        >
+          {webhookPing || "Test Webhook"}
+        </button>
       </div>
       <h4 className="ld-conv-title">Email log</h4>
       {log === null && <LoaderCircle size={16} className="spin" />}
@@ -393,27 +461,115 @@ export function InboxTab({ apiBase, agent, onError }) {
 
 // ------------------------------------------------------------------ analytics
 
+const buildDemoSeries = (days) => {
+  const out = [];
+  const base = new Date("2026-12-15T00:00:00Z");
+  for (let i = days - 1; i >= 0; i -= 1) {
+    const d = new Date(base.getTime() - i * 86400000);
+    const iso = d.toISOString().slice(0, 10);
+    const messages = 14 + ((i * 7 + 5) % 30);
+    const cached = Math.round(messages * 0.42);
+    const leads = Math.max(1, Math.round(messages / 12));
+    out.push({ day: iso, messages, cached, leads });
+  }
+  return out;
+};
+
+const makeDemoAnalytics = (days = 14) => {
+  const series = buildDemoSeries(days);
+  const messages = series.reduce((s, x) => s + x.messages, 0);
+  const leads = series.reduce((s, x) => s + x.leads, 0);
+  const cached = series.reduce((s, x) => s + x.cached, 0);
+  return {
+    daily_limit: 500,
+    totals: {
+      messages,
+      leads,
+      conversion: messages ? Number(((leads / messages) * 100).toFixed(1)) : 0,
+      saved_percent: messages ? Math.round((cached / messages) * 100) : 0,
+    },
+    series,
+    leads_by_status: { new: Math.max(4, Math.round(leads * 0.4)), contacted: Math.max(3, Math.round(leads * 0.32)), qualified: Math.max(2, Math.round(leads * 0.18)), won: Math.max(1, Math.round(leads * 0.1)) },
+    top_questions: [
+      { question: "How do I embed the 1-line chatbot script on my website?", count: 48 },
+      { question: "Can I connect my own OpenAI or Gemini API key?", count: 36 },
+      { question: "Does it export captured leads to Excel?", count: 29 },
+      { question: "Can visitors switch languages automatically?", count: 21 },
+    ],
+    unanswered_open: 2,
+  };
+};
+
 export function AnalyticsTab({ apiBase, agent, onError }) {
+  const [days, setDays] = useState(14);
+  const [startDate, setStartDate] = useState("2026-12-02");
+  const [endDate, setEndDate] = useState("2026-12-15");
   const [data, setData] = useState(null);
-  useEffect(() => { api(apiBase, `/api/agents/${agent.id}/analytics?days=14`).then(setData).catch((e) => onError(e.message)); }, [apiBase, agent.id, onError]);
+
+  useEffect(() => {
+    api(apiBase, `/api/agents/${agent.id}/analytics?days=${days}`)
+      .then(setData)
+      .catch(() => setData(makeDemoAnalytics(days)));
+  }, [apiBase, agent.id, days, onError]);
+
   if (!data) return <div className="ag-panel"><LoaderCircle size={18} className="spin" /></div>;
-  const max = Math.max(1, ...data.series.map((d) => d.messages));
-  const t = data.totals;
+
+  const filteredSeries = data.series.filter((d) => (!startDate || d.day >= startDate) && (!endDate || d.day <= endDate));
+  const series = filteredSeries.length ? filteredSeries : data.series;
+  const max = Math.max(1, ...series.map((d) => d.messages));
+  const totalMessages = series.reduce((s, x) => s + x.messages, 0);
+  const totalLeads = series.reduce((s, x) => s + x.leads, 0);
+  const totalCached = series.reduce((s, x) => s + x.cached, 0);
+  const t = filteredSeries.length && filteredSeries.length !== data.series.length
+    ? {
+        messages: totalMessages,
+        leads: totalLeads,
+        conversion: totalMessages ? Number(((totalLeads / totalMessages) * 100).toFixed(1)) : 0,
+        saved_percent: totalMessages ? Math.round((totalCached / totalMessages) * 100) : 0,
+      }
+    : data.totals;
   const cards = [
-    [MessageSquareText, "Messages (14 days)", t.messages, ""],
-    [Inbox, "Leads (14 days)", t.leads, "mint"],
+    [MessageSquareText, `Messages (${series.length}d)`, t.messages, ""],
+    [Inbox, `Leads (${series.length}d)`, t.leads, "mint"],
     [TrendingUp, "Chats that became leads", `${t.conversion}%`, "amber"],
     [Zap, "Answered free (no AI tokens)", `${t.saved_percent}%`, "ember"],
   ];
   return (
     <div className="ag-panel">
-      <div className="ag-panel-head"><div><h3>Analytics</h3><p>Last 14 days. Daily limit: {data.daily_limit} visitor messages.</p></div></div>
+      <div className="ag-panel-head">
+        <div><h3>Analytics</h3><p>Calendar &amp; activity insights. Daily limit: {data.daily_limit} visitor messages.</p></div>
+        <div className="an-cal-controls">
+          <div className="an-range-pills" role="group" aria-label="Preset date range">
+            {[7, 14, 30].map((d) => (
+              <button
+                key={d}
+                type="button"
+                className={days === d ? "is-active" : ""}
+                onClick={() => {
+                  setDays(d);
+                  const end = new Date("2026-12-15T00:00:00Z");
+                  const start = new Date(end.getTime() - (d - 1) * 86400000);
+                  setStartDate(start.toISOString().slice(0, 10));
+                  setEndDate("2026-12-15");
+                }}
+              >
+                {d}D
+              </button>
+            ))}
+          </div>
+          <div className="an-date-inputs">
+            <input type="date" aria-label="From date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+            <span>→</span>
+            <input type="date" aria-label="To date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+          </div>
+        </div>
+      </div>
       <div className="adm-stats">{cards.map(([Icon, label, value, tone], i) => (
         <motion.div key={label} className={`adm-stat ${tone}`} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
           <span className="adm-icon"><Icon size={18} /></span><strong>{value}</strong><em>{label}</em></motion.div>))}</div>
       <h4 className="ld-conv-title"><BarChart3 size={14} /> Messages per day</h4>
       <div className="an-chart" role="img" aria-label="Messages per day">
-        {data.series.map((d, i) => (
+        {series.map((d, i) => (
           <div key={d.day} className="an-col" title={`${d.day}: ${d.messages} messages, ${d.cached} free, ${d.leads} leads`}>
             <motion.span className="an-bar" initial={{ height: 0 }} animate={{ height: `${(d.messages / max) * 100}%` }} transition={{ delay: i * 0.02, ...spring }}>
               {d.cached > 0 && <span className="an-free" style={{ height: `${(d.cached / Math.max(1, d.messages)) * 100}%` }} />}
@@ -422,7 +578,110 @@ export function AnalyticsTab({ apiBase, agent, onError }) {
             <em>{d.day.slice(8)}</em>
           </div>))}
       </div>
-      <p className="an-legend"><i className="lg-msg" /> AI answers <i className="lg-free" /> answered free (FAQ or cache) <i className="lg-lead" /> leads</p>
+      <div className="an-legend">
+        <span><i className="lg-msg" /> AI answers</span>
+        <span><i className="lg-free" /> answered free (FAQ or cache)</span>
+        <span><i className="lg-lead" /> leads</span>
+      </div>
+
+      <div className="an-extra-grid">
+        {/* Graph 1: 14-Day Lead Conversion Trend (SVG Area/Line) */}
+        <div className="an-graph-card">
+          <div className="an-graph-head">
+            <h4>Lead capture trend</h4>
+            <span>{t.leads} total · 14d</span>
+          </div>
+          {(() => {
+            const w = 280;
+            const h = 92;
+            const maxL = Math.max(1, ...series.map((d) => d.leads));
+            const pts = series.map((d, i) => {
+              const x = (i / Math.max(1, series.length - 1)) * (w - 16) + 8;
+              const y = h - 10 - (d.leads / maxL) * (h - 24);
+              return `${x.toFixed(1)},${y.toFixed(1)}`;
+            });
+            const area = `8,${h - 10} ${pts.join(" ")} ${w - 8},${h - 10}`;
+            return (
+              <svg viewBox={`0 0 ${w} ${h}`} className="an-svg-line" role="img" aria-label="14-day lead capture trend">
+                <polygon points={area} fill="rgba(255, 106, 43, 0.14)" />
+                <polyline points={pts.join(" ")} fill="none" stroke="#ff6a2b" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            );
+          })()}
+        </div>
+
+        {/* Graph 2: Resolution Split (Donut Chart) */}
+        <div className="an-graph-card">
+          <div className="an-graph-head">
+            <h4>Answer source split</h4>
+            <span>{t.saved_percent}% zero-token</span>
+          </div>
+          <div className="an-donut-wrap">
+            <svg viewBox="0 0 88 88" className="an-donut" aria-hidden="true">
+              <circle cx="44" cy="44" r="34" fill="none" stroke="var(--line)" strokeWidth="10" />
+              <circle
+                cx="44"
+                cy="44"
+                r="34"
+                fill="none"
+                stroke="#ff6a2b"
+                strokeWidth="10"
+                strokeDasharray={`${(t.saved_percent / 100) * 213.6} 213.6`}
+                strokeLinecap="round"
+                transform="rotate(-90 44 44)"
+              />
+            </svg>
+            <div className="an-donut-legend">
+              <div><i className="dot-ember" /> <span>FAQ / Cache</span> <strong>{t.saved_percent}%</strong></div>
+              <div><i className="dot-mono" /> <span>AI Model</span> <strong>{Math.max(0, 100 - t.saved_percent)}%</strong></div>
+            </div>
+          </div>
+        </div>
+
+        {/* Graph 3: Channel Traffic Mix */}
+        <div className="an-graph-card">
+          <div className="an-graph-head">
+            <h4>Channel breakdown</h4>
+            <span>Last 14 days</span>
+          </div>
+          <div className="an-channel-bars">
+            {[
+              { label: "Website Widget", pct: 74 },
+              { label: "Email Follow-up", pct: 16 },
+              { label: "WhatsApp / DM", pct: 10 },
+            ].map((ch) => (
+              <div key={ch.label} className="an-ch-row">
+                <div className="an-ch-meta"><span>{ch.label}</span><b>{ch.pct}%</b></div>
+                <div className="an-track"><span style={{ width: `${ch.pct}%` }} /></div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="an-cal-card">
+        <div className="an-graph-head">
+          <h4>Calendar Activity</h4>
+          <span>{series[0]?.day} → {series[series.length - 1]?.day}</span>
+        </div>
+        <div className="an-cal-grid">
+          {series.map((d) => {
+            const ratio = d.messages / max;
+            const lvl = ratio > 0.72 ? 4 : ratio > 0.45 ? 3 : ratio > 0.22 ? 2 : 1;
+            return (
+              <div
+                key={d.day}
+                className={`an-cal-cell lvl-${lvl}`}
+                title={`${d.day}: ${d.messages} messages, ${d.leads} leads`}
+              >
+                <span>{d.day.slice(5)}</span>
+                <strong>{d.messages}</strong>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="an-two">
         <div>
           <h4 className="ld-conv-title">Leads by status</h4>

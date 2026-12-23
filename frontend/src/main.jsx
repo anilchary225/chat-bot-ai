@@ -1,14 +1,27 @@
-import React, { useEffect, useState } from "react";
+import React, { Suspense, lazy, useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { MotionConfig, motion, AnimatePresence } from "framer-motion";
-import App from "./App";
-import AuthScreen from "./components/AuthScreen";
 import Landing, { isPublicLandingPath } from "./components/Landing";
 import Orb from "./components/Orb";
 import { API } from "./config";
 import { getToken, installAuthFetch, setToken } from "./auth";
 import { trackSiteVisit } from "./siteMetrics";
 import "./styles.css";
+
+const App = lazy(() => import("./App"));
+const AuthScreen = lazy(() => import("./components/AuthScreen"));
+const NotFound404 = lazy(() => import("./components/NotFound404"));
+
+function OrbSplashFallback() {
+  return (
+    <div className="zenoxi-intro-overlay" aria-hidden="true">
+      <div className="zenoxi-intro-orb-wrap">
+        <div className="zenoxi-intro-orb-glow" />
+        <img src="/zenoxi-orb.svg" alt="" className="zenoxi-intro-orb" />
+      </div>
+    </div>
+  );
+}
 
 installAuthFetch(API);
 
@@ -22,7 +35,7 @@ function useDeploymentRefresh() {
         const response = await fetch(`/version.json?current=${encodeURIComponent(CURRENT_BUILD_ID)}`, { cache: "no-store" });
         if (!active || !response.ok) return;
         const { buildId } = await response.json();
-        if (active && buildId && buildId !== CURRENT_BUILD_ID) window.location.reload();
+        if (active && buildId && buildId !== CURRENT_BUILD_ID && !/^\/resume\/?$/.test(location.pathname)) window.location.reload();
       } catch { /* Stay on the current page when offline. */ }
     };
     const onVisibilityChange = () => {
@@ -42,12 +55,19 @@ function requestsApp() {
   return new URLSearchParams(window.location.search).get("app") === "true";
 }
 
+function requestsDashboardPreview() {
+  return new URLSearchParams(window.location.search).get("dashboard") === "true";
+}
+
+const PREVIEW_USER = { name: "Zenoxi Preview", email: "preview@zenoxi.ai", is_admin: false };
+
 function Root() {
   useDeploymentRefresh();
-  const [user, setUser] = useState(null);
-  const [checking, setChecking] = useState(true);
+  const [user, setUser] = useState(() => (typeof window !== "undefined" && requestsDashboardPreview() ? PREVIEW_USER : null));
+  const [checking, setChecking] = useState(() => !(typeof window !== "undefined" && requestsDashboardPreview()));
   const [view, setView] = useState(() => {
     if (typeof window === "undefined") return "checking";
+    if (requestsDashboardPreview()) return "app";
     const params = new URLSearchParams(window.location.search);
     if (requestsApp() || params.get("signin") === "true" || params.get("signup") === "true") return "auth";
     return "landing";
@@ -55,6 +75,10 @@ function Root() {
 
   useEffect(() => {
     trackSiteVisit();
+    if (requestsDashboardPreview()) {
+      setChecking(false);
+      return;
+    }
     const token = getToken();
     const publicFeatureRoute = isPublicLandingPath(window.location.pathname);
     const appRequested = requestsApp();
@@ -90,13 +114,11 @@ function Root() {
 
   const handleSignIn = () => setView(user ? "app" : "auth");
 
-  // If checking auth, show splash
+  // If checking auth, show matching orb splash so it flows seamlessly into Landing's orb-to-logo dock
   if (checking) {
     return (
       <MotionConfig reducedMotion="user">
-        <motion.div key="splash" className="splash" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-          <Orb size={88} state="thinking" />
-        </motion.div>
+        <OrbSplashFallback />
       </MotionConfig>
     );
   }
@@ -105,9 +127,11 @@ function Root() {
   if (user && view === "app") {
     return (
       <MotionConfig reducedMotion="user">
-        <motion.div key="app" className="root-fill" initial={{ opacity: 0, scale: 0.99 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.35 }}>
-          <App user={user} onSignOut={signOut} />
-        </motion.div>
+        <Suspense fallback={<OrbSplashFallback />}>
+          <motion.div key="app" className="root-fill" initial={{ opacity: 0, scale: 0.99 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.35 }}>
+            <App key={user.id || user.email} user={user} onSignOut={signOut} />
+          </motion.div>
+        </Suspense>
       </MotionConfig>
     );
   }
@@ -116,11 +140,34 @@ function Root() {
   if (view === "auth") {
     return (
       <MotionConfig reducedMotion="user">
-        <AnimatePresence mode="wait">
-          <motion.div key="auth" className="root-fill" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35 }}>
+        <Suspense fallback={<OrbSplashFallback />}>
+          <motion.div key="auth" className="root-fill" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>
             <AuthScreen api={API} onSignedIn={(u) => { setUser(u); setView("app"); }} />
           </motion.div>
-        </AnimatePresence>
+        </Suspense>
+      </MotionConfig>
+    );
+  }
+
+  const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
+  const cleanPath = pathname === "/" ? "/" : pathname.replace(/\/$/, "");
+  const isKnownRoute =
+    cleanPath === "/" ||
+    isPublicLandingPath(cleanPath) ||
+    ["/admin", "/agents", "/resume", "/jobs", "/whatsnew", "/docs", "/support", "/settings"].includes(cleanPath);
+
+  if (!isKnownRoute) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <Suspense fallback={<OrbSplashFallback />}>
+          <NotFound404
+            homeLabel="Back to home"
+            onGoHome={() => {
+              window.history.pushState(null, "", "/");
+              window.location.assign("/");
+            }}
+          />
+        </Suspense>
       </MotionConfig>
     );
   }
@@ -128,11 +175,9 @@ function Root() {
   // Default: show landing page
   return (
     <MotionConfig reducedMotion="user">
-      <AnimatePresence mode="wait">
-        <motion.div key="landing" className="root-fill" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35 }}>
-          <Landing onSignIn={handleSignIn} />
-        </motion.div>
-      </AnimatePresence>
+      <motion.div key="landing" className="root-fill" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}>
+        <Landing onSignIn={handleSignIn} />
+      </motion.div>
     </MotionConfig>
   );
 }

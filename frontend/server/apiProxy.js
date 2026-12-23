@@ -4,6 +4,7 @@ import { isIP } from "node:net";
 const defaultRenderOrigin = "https://chat-bot-ai-ouc2.onrender.com";
 const forwardedHeaders = [
   "accept", "authorization", "content-type", "origin",
+  "x-api-key", "x-provider", "x-model", "x-base-url",
   "x-chat-key", "x-chat-keys", "access-control-request-method",
   "access-control-request-headers", "if-none-match", "if-modified-since",
 ];
@@ -44,6 +45,10 @@ export async function proxyApi(request, target) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
+  // Browsers omit Origin on same-origin GETs. The public Zenoxi assistant uses
+  // Origin as its site allowlist check, so preserve external origins and fill
+  // the same-origin case from the Vercel request URL.
+  if (!headers.has("origin")) headers.set("origin", url.origin);
   headers.set("x-zenoxi-client-ip", ip);
   headers.set("x-zenoxi-proxy-time", timestamp);
   headers.set("x-zenoxi-proxy-signature", createHmac("sha256", secret).update(signed).digest("hex"));

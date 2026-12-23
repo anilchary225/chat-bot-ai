@@ -18,7 +18,7 @@ pricing page before going live. The AI replies still use your OpenRouter quota (
 
 ## What you need
 
-- The backend deployed on a public HTTPS URL (for example Render): `https://YOUR-API.onrender.com`
+- The active webhook backend on a public HTTPS URL. Production currently keeps the existing Render webhook service available; use its configured HTTPS URL unless webhook traffic has deliberately been moved to EC2.
 - A Meta developer account (developers.facebook.com) and a Meta Business portfolio
 - For WhatsApp: a phone number that is **not** registered in the WhatsApp app (Meta also gives you a free test number)
 - For Instagram: an Instagram **Professional** account (Business or Creator)
@@ -37,7 +37,7 @@ Pick any random string as your verify token and set it as `META_VERIFY_TOKEN` on
    **Business settings → Users → System users**, add an admin system user, assign it your app, and generate a token
    with `whatsapp_business_messaging` and `whatsapp_business_management` permissions (expiry: never).
 4. **App settings → Basic → App secret** → `META_APP_SECRET` (used to check that webhooks really come from Meta).
-5. **WhatsApp → Configuration → Webhook → Edit**: callback URL `https://YOUR-API.onrender.com/webhooks/whatsapp`,
+5. **WhatsApp → Configuration → Webhook → Edit**: callback URL `https://YOUR-WEBHOOK-API/webhooks/whatsapp`,
    verify token = your `META_VERIFY_TOKEN`. Click **Verify and save**, then **subscribe to the `messages` field**.
 6. With the test number, add up to 5 recipient numbers under API Setup (each one confirms with a code).
    To use your own number, add it under **Phone numbers**, get the display name approved, and switch the app to **Live**.
@@ -63,7 +63,7 @@ account (Professional) and a second Instagram account to chat with it.
    for letting other people connect their own Instagram accounts.
 4. `INSTAGRAM_USERNAME` = the bot's username without @. `INSTAGRAM_ACCOUNT_ID` is optional (shown next to the
    account after step 3); Zenoxi also learns it from incoming messages.
-5. **3. Configure webhooks**: callback URL `https://YOUR-API.onrender.com/webhooks/instagram`, the same verify
+5. **3. Configure webhooks**: callback URL `https://YOUR-WEBHOOK-API/webhooks/instagram`, the same verify
    token, **Verify and save**, then subscribe to **`messages`**. Unified-login webhooks are signed with the
    Meta **App secret** (`META_APP_SECRET`), which you already set for WhatsApp.
 6. Ignore **4. Complete App Review** while testing: it is only needed to let people who aren't testers chat with
@@ -83,7 +83,7 @@ account (Professional) and a second Instagram account to chat with it.
 
 ## Set the variables and test
 
-Add these to the backend (Render → your service → Environment), then redeploy:
+Add these to the backend serving Meta webhooks (currently the retained Render service, unless you deliberately move webhooks to EC2), then deploy that backend:
 
 ```
 META_VERIFY_TOKEN=your-random-string
@@ -121,5 +121,5 @@ No code changes are needed: once Meta approves, everything already works.
 - **Webhook verification fails:** the verify token in Meta must equal `META_VERIFY_TOKEN`, and the backend must be awake.
 - **Messages arrive but nobody answers:** check the backend logs. `Bad signature` means `META_APP_SECRET` /
   `INSTAGRAM_APP_SECRET` is wrong; `Graph API … 401` means the access token expired.
-- **First reply is slow:** Render's free plan sleeps after ~15 minutes idle and takes up to a minute to wake. Meta
+- **First reply is slow:** a free backend may sleep while idle and take time to wake. Meta
   retries webhooks, and Zenoxi ignores duplicates, so the message still gets one answer.

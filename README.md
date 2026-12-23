@@ -5,7 +5,7 @@
 <h1 align="center">Zenoxi</h1>
 
 <p align="center">
-  An AI chat assistant with live web search, document Q&amp;A and a resume ATS tool,<br>
+  An AI chat assistant with live web search, document Q&amp;A and guided resume tools,<br>
   where one conversation continues across the website, Instagram and WhatsApp.
 </p>
 
@@ -23,10 +23,12 @@
 
 | | Feature | What it does |
 |---|---|---|
-| 💬 | **AI chat** | Streaming answers from free OpenRouter models, with chat history and Markdown/code rendering. |
+| 💬 | **AI chat** | Streaming answers from the backend's configured model provider, with chat history and Markdown/code rendering. |
 | 🔎 | **Live web search** | Optional per message: searches the web (Tavily, with a free keyless fallback) and answers with numbered, clickable sources. |
 | 📄 | **Documents** | Attach PDF, Word, text, CSV, JSON or code files; Zenoxi reads them and answers questions about them. |
 | 💼 | **Resume ATS Match** | Scores a resume against a job description, lists missing keywords and formatting issues, and generates a tailored one-page resume (PDF/DOCX) without inventing experience. |
+| 🧭 | **Guided Resume Builder** | Import a resume or start from scratch, add a target role and optional job description, review evidence-grounded role suggestions and summary, and preview the resume at A4 size before export. |
+| 🧩 | **Project Coach** | Turn verified problem, work and outcome notes into concise project bullets; prompts for missing evidence instead of inventing results. |
 | 🤖 | **Website Agents** | Businesses build their own AI assistant by chatting with Zenoxi, then add a floating chat widget to their website that answers from their information and collects inquiries. Owners get a leads dashboard with Excel export, email alerts and confirmations (with brochures), reports, analytics, avatars and a Hindi/Telugu/Tamil widget. |
 | 🔁 | **One chat everywhere** | Continue the same conversation on the website, Instagram DMs and WhatsApp, with link codes and live sync. In Instagram, send `/web` to reopen that chat in Zenoxi. |
 | 🛡️ | **Admin dashboard** | For the platform owner at `/admin`: users (block, delete), agents, email log, system health and 14-day activity. |
@@ -40,12 +42,12 @@
 | Frontend | React 18, Vite 6, Framer Motion, Tailwind CSS (base), react-markdown |
 | Backend | Python 3.12, FastAPI, Uvicorn, Pydantic Settings |
 | Database | MongoDB Atlas (PyMongo async client) |
-| AI | OpenRouter (`openrouter/free` model router) |
+| AI | Amazon Bedrock where configured on EC2; OpenRouter fallback/provider |
 | Search | Tavily API, fallback to `ddgs` (Bing, DuckDuckGo, Brave and others) |
 | Documents | pypdf, python-docx, reportlab (PDF output) |
 | Auth | Google Identity Services + `google-auth`, email codes via Brevo or SMTP |
 | Messaging | WhatsApp Cloud API, Instagram API (Unified login) |
-| Hosting | Vercel (frontend), Render (backend), MongoDB Atlas |
+| Hosting | Vercel (frontend and API proxy), EC2 (primary backend), Render (backup backend), MongoDB Atlas |
 
 ## Quick start (local)
 
@@ -77,6 +79,7 @@ npm run dev
 ```
 
 Open http://localhost:5173. With no email service configured, sign-in codes are printed in the backend terminal.
+The guided builder is available at `/guided-resume-builder`; Project Coach is at `/project-coach`.
 
 API docs (Swagger UI) are served at http://127.0.0.1:8000/docs.
 
@@ -84,7 +87,8 @@ API docs (Swagger UI) are served at http://127.0.0.1:8000/docs.
 
 | Document | For |
 |---|---|
-| [User guide](docs/USER_GUIDE.md) | People using Zenoxi: chat, search, files, resume tool, Instagram/WhatsApp |
+| [User guide](docs/USER_GUIDE.md) | People using Zenoxi: chat, search, files, guided resume builder, Project Coach, Instagram/WhatsApp |
+| [Project Design and Architecture](docs/PROJECT_DESIGN_ARCHITECTURE.md) | Product scope, workflows, system design, data, privacy, deployment and acceptance criteria |
 | [Architecture](docs/ARCHITECTURE.md) | How the system fits together, data model, request flows |
 | [API reference](docs/API.md) | Every HTTP endpoint, with request/response examples |
 | [Configuration](docs/CONFIGURATION.md) | Every environment variable, backend and frontend |
@@ -108,8 +112,10 @@ behind nginx on your own server, see [deploy/nginx](deploy/nginx/README.md).
 Sign-in and agent emails go through Brevo. For best delivery, turn off Brevo's IP blocking and send from your own
 authenticated domain (see [Deployment](docs/DEPLOYMENT.md#5-email-for-sign-in-codes)).
 
-Free-tier limits apply: OpenRouter's free models allow about 50 requests a day, and Render's free plan sleeps after
-about 15 minutes idle (the first request then takes up to a minute).
+The EC2 backend is primary and Render is retained as a backup. The Vercel API proxy selects the configured backend;
+large resume uploads can use the direct-upload route when its EC2/Render origin is configured. Check the deployment
+and configuration guides before changing production routing. OpenRouter free-model capacity is subject to the provider's
+current limits.
 
 ## Legal
 

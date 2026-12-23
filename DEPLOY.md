@@ -2,6 +2,11 @@
 
 Production browser traffic goes through Vercel. Both hosts run the same FastAPI app. EC2 can use Bedrock as its primary model provider, with OpenRouter as its fallback. Render uses OpenRouter.
 
+The Sydney EC2 instance is the primary API and Render remains the backup. Vercel's same-origin API functions route
+requests to the configured backend origins. The current GitHub production branch is `main`; pushing to it starts the
+Vercel deployment. Confirm Render's own deployment policy separately. Never commit backend `.env` files, AWS keys,
+proxy secrets or generated personal resume PDFs.
+
 ## Configure EC2
 
 1. Create an EC2 Linux instance. In the security group, allow TCP 443 from the internet, TCP 80 if your certificate validation requires it, and restrict SSH to your admin IP (or use Systems Manager Session Manager). Keep port 8000 private. Point a stable DNS hostname at the instance and provision a trusted TLS certificate for it. Use that host in Vercel as `https://<EC2_API_HOST>`.
@@ -14,7 +19,7 @@ Production browser traffic goes through Vercel. Both hosts run the same FastAPI 
    ```
 3. Configure `backend/.env` outside version control. Use the same MongoDB database, `AUTH_SECRET`, auth provider configuration and relevant integration settings as Render. Allow both hosts to reach MongoDB. Set `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` on EC2 and keep the existing Render OpenRouter config. Use independent OpenRouter capacity if you want the backup to survive a quota outage on EC2. Set `BACKGROUND_JOBS=false` on EC2 while Render handles scheduled jobs. Keep existing inbound webhooks on Render. Set `PUBLIC_API_URL=https://zenoxi.vercel.app` for newly generated URLs on EC2.
 4. Generate a shared proxy secret with `openssl rand -hex 32`. Store it as `API_PROXY_SECRET` in the EC2 backend, Render backend and Vercel server environment. Set `REQUIRE_SIGNED_API_PROXY=true` on EC2. Keep it false on Render for legacy direct clients and existing email links. On Render, the signed IP takes precedence, then Render's public Cloudflare ingress supplies the IP for direct clients. Keep the Render service on its public ingress and check that caller-supplied `CF-Connecting-IP` is overwritten.
-5. As the app user, start PM2 with `pm2 start deploy/ec2/ecosystem.config.cjs`, run `pm2 startup` and follow its output, then `pm2 save`. Install the [Nginx template](deploy/ec2/nginx.conf.example) as a site, substitute the hostname and certificate paths, and run `sudo nginx -t` before reloading Nginx. Check `curl -fsS https://<EC2_API_HOST>/api/health` for a connected database. The sample binds Uvicorn to loopback and disables automatic forwarding-header trust. The proxy signature carries the visitor IP across Vercel and Nginx.
+5. For a fresh host, the sample PM2 file can start Uvicorn. The currently running production instance is managed by its existing system service; do not run a second PM2 copy alongside it. Install the [Nginx template](deploy/ec2/nginx.conf.example) as a site, substitute the hostname and certificate paths, and run `sudo nginx -t` before reloading Nginx. Check `curl -fsS https://<EC2_API_HOST>/api/health` for a connected database. The sample binds Uvicorn to loopback and disables automatic forwarding-header trust. The proxy signature carries the visitor IP across Vercel and Nginx.
 6. If you use Session Manager, attach an EC2 instance profile with the required SSM permissions. Use IMDSv2 for instance metadata.
 
 ## Enable Bedrock on EC2
@@ -25,7 +30,7 @@ Production browser traffic goes through Vercel. Both hosts run the same FastAPI 
    AWS_REGION=ap-southeast-2
    BEDROCK_MODEL_ID=global.amazon.nova-2-lite-v1:0
    ```
-3. Restart `zenoxi-api` in PM2. Test one chat and one resume completion from an isolated preview before switching production traffic. Check PM2 logs for `provider=bedrock`. Playground access alone does not verify the EC2 role.
+3. Restart the backend using the process manager configured on that host (system service on the current production EC2; PM2 is shown as an alternative for a fresh setup). Test one chat and one resume completion from an isolated preview before switching production traffic. Check backend logs for `provider=bedrock`. Playground access alone does not verify the EC2 role.
 4. To test fallback on the isolated preview, temporarily set an invalid model ID and restart. Both operations should succeed via OpenRouter and log `provider=openrouter`. Restore the valid ID. Clear the model ID and restart to use OpenRouter directly. A Bedrock stream that already sent text reports an interruption instead of replaying.
 
 ## Configure Vercel

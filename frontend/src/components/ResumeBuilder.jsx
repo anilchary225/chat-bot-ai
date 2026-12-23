@@ -1,3 +1,5 @@
+import DraftReview from "./DraftReview";
+import { preferredTemplate, resumeTemplates } from "./resumeTemplates";
 import RequiredSkillProjection from "./RequiredSkillProjection";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ResumePdfPreview from "./ResumePdfPreview";
@@ -11,7 +13,7 @@ const EDUCATION = [["Degree or qualification", "degree"], ["School", "school"], 
 const EXPERIENCE = [["Job title", "title"], ["Employer", "company"], ["Start date", "start"], ["End date", "end"], ["Location", "location"], ["Work highlights", "bullets", true]];
 const blank = () => ({
   resume: {
-    name: "", candidate_type: "fresher", headline: "", summary_title: "Professional Summary", summary: "",
+    name: "", template: preferredTemplate(), candidate_type: "fresher", headline: "", summary_title: "Professional Summary", summary: "",
     contact: { email: "", phone: "", location: "", linkedin: "", github: "", website: "", note: "" },
     education: [], skills: [], projects: [], experience: [], activities: [], certifications: [], personal: [],
   },
@@ -108,7 +110,7 @@ function Rows({ title, singular, entries, fields, onChange }) {
   );
 }
 
-function ProjectBulletOptimizer({ project, value, onChange, skills, toggleSkill, api }) {
+function ProjectBulletOptimizer({ role, project, value, onChange, skills, toggleSkill, api }) {
   const details = useRef(null);
   const [suggestions, setSuggestions] = useState(null);
   const [error, setError] = useState("");
@@ -128,7 +130,7 @@ function ProjectBulletOptimizer({ project, value, onChange, skills, toggleSkill,
     setSuggestions(null);
     try {
       const response = await request(api, "builder/project-optimize", {
-        details: value.trim(),
+        details: value.trim(), target_role: role || "",
         project_name: project.name || "",
         project_tools: project.tech || "",
         project_url: confirming ? "" : project.live_url || "",
@@ -177,7 +179,8 @@ function ProjectBulletOptimizer({ project, value, onChange, skills, toggleSkill,
     {error && <p className="rt-error" role="alert">{error}</p>}
     {suggestions && <div className="rb-suggestions">
       {!!suggestions.bullets.length && <div className="rb-option">
-        <h4>Suggested project bullets</h4>
+        <h4>{suggestions.model_assisted ? "AI-rewritten project bullets" : "Project bullets from your notes"}</h4>
+        {!!suggestions.warnings?.length && <p role="status">{suggestions.warnings.join(" · ")}</p>}
         <ul>{suggestions.bullets.map((bullet, index) => <li key={index}>{bullet}</li>)}</ul>
         <button type="button" className="rt-ghost" disabled={applied} onClick={() => {
           onChange(suggestions.bullets.join("\n"));
@@ -239,7 +242,7 @@ function ProjectBulletOptimizer({ project, value, onChange, skills, toggleSkill,
   </section>;
 }
 
-function Projects({ api, entries, onChange, skills, toggleSkill }) {
+function Projects({ api, role, entries, onChange, skills, toggleSkill }) {
   const replace = (index, value) => onChange(entries.map((project, i) => i === index ? value : project));
   return (
     <section className="rb-section">
@@ -258,7 +261,7 @@ function Projects({ api, entries, onChange, skills, toggleSkill }) {
             <Field label="Tools you used" value={project.tech} onChange={(tech) => replace(index, { ...project, tech })} />
           </div>
           <Field label="Repository or demo URL (optional)" max={500} value={project.live_url} onChange={(live_url) => replace(index, { ...project, live_url })} />
-          <ProjectBulletOptimizer api={api} project={project} value={(project.bullets || []).join("\n")}
+          <ProjectBulletOptimizer api={api} role={role} project={project} value={(project.bullets || []).join("\n")}
             onChange={(value) => replace(index, { ...project, description: "", bullets: lines(value) })}
             skills={skills} toggleSkill={toggleSkill} />
           <button className="rt-ghost" type="button" onClick={() => onChange(entries.filter((_, i) => i !== index))}>Remove project {index + 1}</button>
@@ -268,8 +271,15 @@ function Projects({ api, entries, onChange, skills, toggleSkill }) {
   );
 }
 
+function missingSkills(analysis) {
+  return [...new Set((analysis.evidence || []).filter(item => item.status === "not_yet")
+    .flatMap(item => item.unsupported.length ? item.unsupported : [item.skill])
+    .filter(skill => skill.toLowerCase() !== "testing"))];
+}
+
 export default function ResumeBuilder({ api, active, onTailor }) {
   const [draft, setDraft] = useState(blank);
+  const [hasSavedDraft, setHasSavedDraft] = useState(false);
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState("Loading saved draft…");
   const [busy, setBusy] = useState("load");
@@ -277,14 +287,20 @@ export default function ResumeBuilder({ api, active, onTailor }) {
   const [review, setReview] = useState(null);
   const [relevance, setRelevance] = useState(null);
   const [skillSuggestions, setSkillSuggestions] = useState(null);
+  const [gapError, setGapError] = useState(false);
   const [importSource, setImportSource] = useState("");
   const [importFile, setImportFile] = useState(null);
   const [preview, setPreview] = useState(null);
   const [previewError, setPreviewError] = useState(null);
   const [previewVersion, setPreviewVersion] = useState(0);
   const [summaryBusy, setSummaryBusy] = useState(false);
+  const [generation, setGeneration] = useState(null);
+  const currentDraft = useRef(draft);
+  currentDraft.current = draft;
   const [summaryError, setSummaryError] = useState("");
   const [roleSuggestions, setRoleSuggestions] = useState([]);
+  const templateStyle = draft.resume.template || "classic";
+  const setTemplateStyle = (template) => edit({ template });
   const heading = useRef(null);
 
   const load = async (signal) => {
@@ -293,6 +309,7 @@ export default function ResumeBuilder({ api, active, onTailor }) {
     try {
       const data = await (await request(api, "builder", undefined, "GET", signal)).json();
       setRevision(data.revision);
+      setHasSavedDraft(Boolean(data.draft));
       setDraft(data.draft || blank());
       setState(data.draft ? "Saved draft restored" : "No saved draft yet");
       setReview(null);
@@ -302,8 +319,9 @@ export default function ResumeBuilder({ api, active, onTailor }) {
       setImportSource("");
     } catch (err) {
       if (!signal?.aborted) {
-        setError(err.message);
-        setState("Saved draft unavailable");
+        setDraft(blank());
+        setError(err?.message || "Could not load saved draft.");
+        setState("Not saved yet");
       }
     } finally {
       if (!signal?.aborted) setBusy("");
@@ -365,6 +383,7 @@ export default function ResumeBuilder({ api, active, onTailor }) {
   const save = () => perform("save", async () => {
     const response = await request(api, "builder", { ...draft, revision }, "PUT");
     setRevision((await response.json()).revision);
+    setHasSavedDraft(true);
     setState("Draft saved");
   });
 
@@ -375,7 +394,7 @@ export default function ResumeBuilder({ api, active, onTailor }) {
     const data = await (await request(api, "builder/import", form)).json();
     data.resume.projects = data.resume.projects.map((project) => ({ ...project, id: crypto.randomUUID() }));
     data.resume.summary_title = "Professional Summary";
-    change({ ...draft, resume: data.resume, step: "basics" });
+    change({ ...draft, resume: { ...data.resume, template: templateStyle }, step: "basics" });
     setRelevance(null);
     setSkillSuggestions(null);
     setImportSource(data.source_text);
@@ -387,17 +406,37 @@ export default function ResumeBuilder({ api, active, onTailor }) {
   const reviewDraft = () => perform("review", async () => {
     const data = await (await request(api, "builder/preview", { ...draft, resume: exportResume })).json();
     setReview(data);
-    const skills = data.analysis?.evidence
-      .filter((item) => item.status === "not_yet")
-      .flatMap((item) => item.unsupported.length ? item.unsupported : [item.skill])
-      .filter((skill) => skill.toLowerCase() !== "testing");
-    setSkillSuggestions({ jd: draft.job_description, options: [...new Set(skills || [])] });
+    setGapError(false);
+    if (data.analysis) setSkillSuggestions(previous => ({
+      jd: draft.job_description, options: [...new Set([...(previous?.options || []), ...missingSkills(data.analysis)])],
+    }));
   });
+
+  // Keep the initial choices visible so an accidental confirmation can be undone.
+  const reviewActive = active && draft.step === "review";
+  useEffect(() => {
+    if (!reviewActive || draft.job_description.trim().length < 30) return;
+    const controller = new AbortController();
+    setGapError(false);
+    const form = new FormData();
+    form.append("job_description", draft.job_description);
+    form.append("builder_resume", JSON.stringify({ resume: currentDraft.current.resume }));
+    request(api, "analyze", form, "POST", controller.signal)
+      .then(response => response.json())
+      .then(data => {
+        if (!controller.signal.aborted) setSkillSuggestions({ jd: draft.job_description, options: missingSkills(data.analysis) });
+      }).catch(() => { if (!controller.signal.aborted) setGapError(true); });
+    return () => controller.abort();
+  }, [reviewActive, api, draft.job_description]);
 
   const [relevanceVersion, refreshRelevance] = useState(0);
   const [relevanceError, setRelevanceError] = useState(null);
   const jd = draft.job_description;
-  const sourceResume = draft.resume;
+  // Changing only the visual template should never trigger another relevance request.
+  const { projects, experience, education, skills, certifications, activities, summary, candidate_type } = draft.resume;
+  const sourceResume = useMemo(() => ({
+    projects, experience, education, skills, certifications, activities, summary, candidate_type,
+  }), [projects, experience, education, skills, certifications, activities, summary, candidate_type]);
   const checkRelevance = active && draft.step === "review" && jd.trim().length >= 30;
   useEffect(() => {
     if (!checkRelevance) return undefined;
@@ -413,7 +452,7 @@ export default function ResumeBuilder({ api, active, onTailor }) {
         ]);
         setReview(null);
         setRelevance((previous) => ({
-          sourceResume, jd, scores, keywords: data.keywords,
+          sourceResume, jd, scores, keywords: data.keywords, groups: data.groups,
           excluded: previous?.jd === jd ? previous.excluded : new Set(),
           disabledKeywords: previous?.jd === jd ? previous.disabledKeywords : new Set(),
         }));
@@ -441,16 +480,32 @@ export default function ResumeBuilder({ api, active, onTailor }) {
     setReview(null);
   };
 
-  const draftSummary = async () => {
+  const draftSummary = async (refine = false) => {
     setSummaryBusy(true);
     setSummaryError("");
     try {
-      const data = await (await request(api, "builder/suggest-summary", draft)).json();
-      change({
-        ...draft,
-        target_role: draft.target_role.trim() || data.target_role,
-        resume: { ...draft.resume, summary_title: data.summary_title, summary: data.summary },
-      });
+      const data = await (await request(api, "builder/suggest-summary", {
+        ...draft, refine_work: refine,
+      })).json();
+      if (currentDraft.current !== draft) {
+        setSummaryError("Your draft changed. Generate again to use the latest details.");
+        return;
+      }
+      const updated = { ...draft.resume, summary_title: data.summary_title, summary: data.summary };
+      if (refine) {
+        for (const section of ["projects", "experience"]) {
+          const rows = draft.resume[section];
+          if (rows.length !== data[section]?.length) {
+            throw new Error("Complete or remove blank project and work entries before generating.");
+          }
+          updated[section] = data[section].map(({ source_index, bullets }) => ({
+            ...rows[source_index], bullets,
+          }));
+        }
+      }
+      const next = { ...draft, target_role: draft.target_role.trim() || data.target_role, resume: updated };
+      change(next);
+      setGeneration({ previous: draft, next, assisted: data.model_assisted, warnings: data.ai_edits?.warnings });
       setRoleSuggestions(data.roles || []);
     } catch (err) {
       setSummaryError(err.message);
@@ -513,7 +568,12 @@ export default function ResumeBuilder({ api, active, onTailor }) {
       listed.add(id);
       return true;
     });
-    if (additional.length) next.skills.push({ group: "Job-related skills", items: additional });
+    for (const skill of additional) {
+      const group = relevance.groups?.[skill] || "Engineering Practices";
+      const existing = next.skills.find(row => row.group === group);
+      if (existing) existing.items.push(skill);
+      else next.skills.push({ group, items: [skill] });
+    }
     return { exportResume: next, relevanceMatches: matches };
   }, [resume, relevance, jd]);
   const pageMode = draft.page_mode || "auto";
@@ -556,7 +616,7 @@ export default function ResumeBuilder({ api, active, onTailor }) {
         <div><h2>Guided Resume Builder</h2><p role="status">{state}</p></div>
         <div className="rb-actions">
           <button type="button" className="rt-ghost" disabled={!!busy} onClick={() => {
-            if ((hasEdits || revision) && !window.confirm("Start a blank draft? Your saved draft stays available until you save over it.")) return;
+            if ((hasEdits || hasSavedDraft) && !window.confirm("Start a blank draft? Your saved draft stays available until you save over it.")) return;
             change(blank());
             setImportFile(null);
             setImportSource("");
@@ -574,11 +634,14 @@ export default function ResumeBuilder({ api, active, onTailor }) {
       </div>
       <nav className="rb-steps" aria-label="Builder steps">
         {stages.map(([key, label], index) => <button type="button" key={key} aria-current={key === draft.step ? "step" : undefined}
-          className="rt-ghost" disabled={!!busy} onClick={() => move(key)}>{index + 1}. {label}</button>)}
+          className="rt-ghost" aria-label={label} disabled={!!busy} onClick={() => move(key)}>
+            {index + 1}. <span className="rb-step-full">{label}</span>
+            <span className="rb-step-short">{["Basics", "Work", "Review"][index]}</span>
+          </button>)}
       </nav>
       {error && <p role="alert" className="rt-error">{error}</p>}
       <div className="rb-workspace">
-        <fieldset className="rb-editor" disabled={!!busy}>
+        <fieldset className="rb-editor" disabled={!!busy || summaryBusy}>
           <legend className="sr-only">Resume editor</legend>
           <h3 tabIndex={-1} ref={heading}>{stages[current][1]}</h3>
           {draft.step === "basics" && <>
@@ -590,7 +653,7 @@ export default function ResumeBuilder({ api, active, onTailor }) {
                   onChange={(event) => setImportFile(event.target.files[0] || null)} />
               </label>
               <button type="button" className="rt-ghost" disabled={!importFile} onClick={() => {
-                if ((hasEdits || revision || resume.name.trim()) && !window.confirm("Replace the current resume fields with this import?")) return;
+                if ((hasEdits || hasSavedDraft || resume.name.trim()) && !window.confirm("Replace the current resume fields with this import?")) return;
                 importResume();
               }}>{busy === "import" ? "Importing…" : "Import fields"}</button>
             </details>
@@ -606,7 +669,7 @@ export default function ResumeBuilder({ api, active, onTailor }) {
               <p>Enter this whether you import a resume or build one from scratch. We’ll use it to shape the summary and check keyword fit.</p>
               <Field label="Target role" max={100} value={draft.target_role}
                 onChange={(target_role) => change({ ...draft, target_role })}
-                placeholder="For example, Full Stack Developer" />
+                placeholder="Full Stack Developer" />
               <Field label="Job description (optional)" area max={30000} value={draft.job_description}
                 onChange={(job_description) => change({ ...draft, job_description })}
                 placeholder="Paste a job description to check keyword fit" />
@@ -639,18 +702,38 @@ export default function ResumeBuilder({ api, active, onTailor }) {
                 </fieldset>;
               })}
             </section>
-            <Projects api={api} entries={resume.projects} onChange={(projects) => edit({ projects })} skills={resume.skills} toggleSkill={toggleSkill} />
+            <Projects api={api} role={draft.target_role} entries={resume.projects} onChange={(projects) => edit({ projects })} skills={resume.skills} toggleSkill={toggleSkill} />
             <Rows title="Work experience (optional)" singular="Role" entries={resume.experience} fields={EXPERIENCE} onChange={(experience) => edit({ experience })} />
             <Rows title="Certifications (optional)" singular="Certification" entries={resume.certifications}
               fields={[["Certification name", "name"], ["Issuer", "issuer"]]} onChange={(certifications) => edit({ certifications })} />
           </>}
           {draft.step === "review" && <>
             {!!resume.headline && <Field label="Headline (optional)" value={resume.headline} onChange={(headline) => edit({ headline })} />}
-            <Field label="Professional Summary" area max={1000} value={resume.summary} onChange={(summary) => edit({ summary })} />
+            <DraftReview api={api} resume={resume} role={draft.target_role} jd={jd}
+              disabled={!!busy || summaryBusy} onApply={edit} focusSkills={suggestedSkills}
+              skills={<>
+                {jd.trim().length < 30 ? <p>Add a job description in step 1 to compare skills.</p>
+                  : gapError ? <p role="alert">Couldn’t load skill suggestions. Use Check draft below to retry.</p>
+                  : !skillSuggestions ? <p role="status">Comparing your skills…</p>
+                  : suggestedSkills.length ? <>
+                    <p>Only add skills you’ve used. If the job lists alternatives, one is enough.</p>
+                    <SkillToggles options={suggestedSkills} skills={resume.skills} onToggle={toggleSkill} />
+                  </> : <p>No additional skills to confirm. Check the job requirements below.</p>}
+                <p>Currently listed · {resume.skills.flatMap(group => group.items).join(", ") || "None"}</p>
+              </>} />
             <div className="rb-summary-help">
-              <p>Draft a summary from details you entered or imported. If you leave the role blank, Zenoxi looks at the job description first. Review and edit the result before exporting.</p>
-              <button type="button" className="rt-ghost" disabled={!ready || summaryBusy}
-                onClick={draftSummary}>{summaryBusy ? "Drafting summary…" : "Suggest role and draft summary"}</button>
+              <button type="button" className="rt-primary" disabled={!ready || summaryBusy || !!relevance?.excluded.size}
+                onClick={() => draftSummary(true)}>Generate summary and work bullets</button>
+              <p>Uses your projects and experience to draft a summary and organize bullets for your target role.
+                {!!relevance?.excluded.size && " Choose “Include all entries again” before regenerating."}</p>
+              {generation?.next === draft && <div role="status">
+                {generation.assisted ? "AI draft ready for review." : "Draft ready for review."}{" "}
+                {!!generation.warnings?.length && <p>Check before exporting — {generation.warnings.join(" · ")}</p>}
+                <button type="button" className="rt-ghost" onClick={() => {
+                  change(generation.previous);
+                  setGeneration(null);
+                }}>Undo generation</button>
+              </div>}
               {summaryError && <p className="rt-error" role="alert">{summaryError}</p>}
 
             </div>
@@ -693,11 +776,15 @@ export default function ResumeBuilder({ api, active, onTailor }) {
                     setReview(null);
                   }} />}
             </div>}
-            {!!suggestedSkills.length && <section className="rb-option">
-              <h4>Suggested skills from the job description</h4>
-              <p>Turn on only skills you’ve used. Your Skills section updates immediately.</p>
-              <SkillToggles options={suggestedSkills} skills={resume.skills} onToggle={toggleSkill} />
-            </section>}
+            <div className="rb-option" style={{ marginBottom: 12 }}>
+              <h4>Resume Template</h4>
+              <p>Choose an A4 layout style for your preview and PDF export.</p>
+              <div className="ld-chips" style={{ marginTop: 8 }}>
+                {resumeTemplates.map(([k, l]) => (
+                  <button key={k} type="button" className={templateStyle === k ? "on" : ""} onClick={() => setTemplateStyle(k)}>{l}</button>
+                ))}
+              </div>
+            </div>
             <div className="rb-actions">
               <button type="button" className="rt-primary" disabled={!ready || !!busy || relevancePending} onClick={reviewDraft}>{busy === "review" ? "Checking…" : "Check draft"}</button>
               <button type="button" className="rt-ghost" disabled={!canExport} onClick={() => download("pdf")}>Download PDF</button>
@@ -728,11 +815,11 @@ export default function ResumeBuilder({ api, active, onTailor }) {
           </div>
         </fieldset>
         <ResumePdfPreview
-          file={ready ? preview?.file : null}
-          pending={previewPending}
-          error={previewFailed}
-          onRetry={() => setPreviewVersion((value) => value + 1)}
-        />
+            file={ready ? preview?.file : null}
+            pending={previewPending}
+            error={previewFailed}
+            onRetry={() => setPreviewVersion((value) => value + 1)}
+          />
       </div>
     </section>
   );

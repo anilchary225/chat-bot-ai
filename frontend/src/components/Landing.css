@@ -1,5 +1,5 @@
 /* Tailwind component layer for Zenoxi's public product page. */
-.landing-page { @apply relative min-h-screen overflow-x-hidden; --landing-nav-height: 69px; background: var(--page); color: var(--text); }
+.landing-page { @apply relative min-h-screen [overflow-x:clip]; --landing-nav-height: 69px; background: var(--page); color: var(--text); }
   .landing-main { @apply relative z-10; }
   .landing-site-stats { @apply mx-auto grid max-w-6xl grid-cols-2 gap-3 px-6 sm:gap-4 lg:grid-cols-4; margin-bottom: 2.25rem; }
   .landing-stat-card { @apply min-h-28 rounded-2xl border p-4 sm:p-5; border-color: color-mix(in srgb, var(--line) 82%, transparent); background: color-mix(in srgb, var(--raised) 90%, transparent); box-shadow: 0 12px 32px color-mix(in srgb, var(--text) 5%, transparent); backdrop-filter: blur(12px); }
@@ -67,7 +67,7 @@
   :root[data-theme="light"] .theme-toggle-thumb { left: 18px; }
   .theme-toggle-icons { @apply flex text-sm; color: var(--muted); }
   .btn { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border px-5 text-sm font-semibold no-underline transition duration-200; cursor: pointer; }
-  .btn:hover { @apply -translate-y-0.5; }
+  .btn:hover { transform: none; }
   .btn:active { @apply translate-y-0 scale-[.98]; }
   .btn-primary { @apply border-transparent text-white shadow-lg; background: linear-gradient(135deg, var(--ember), var(--ember-deep)); box-shadow: 0 9px 24px -12px color-mix(in srgb, var(--ember) 75%, transparent); }
   .btn-primary:hover { filter: brightness(1.06); }

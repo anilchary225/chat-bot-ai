@@ -37,7 +37,7 @@ async function wakeRender(fetcher, signal) {
 
 export async function fetchWithFallback(fetcher, url, init, directFallback) {
   const method = (init.method || "GET").toUpperCase();
-  if (!canRetry(url.pathname, method)) return fetcher(url, init);
+  if (new Headers(init.headers).has("X-API-Key") || !canRetry(url.pathname, method)) return fetcher(url, init);
 
   const primaryTimeout = url.pathname.endsWith("/profile/generate") || /^\/api\/resume\/tailor/.test(url.pathname)
     ? 100_000 : 20_000;

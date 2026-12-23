@@ -23,7 +23,7 @@ You'll get a reply within 7 days. Please give a reasonable time to fix the issue
 | **Model and search input** | Web results, documents and resumes are inserted as reference data, with instructions to the model to ignore any commands inside them. |
 | **Website Agents** | The public widget API only answers requests whose `Origin` is one of the agent's allowed domains; draft agents work only in Zenoxi previews; per-IP rate limits and a daily cap per agent; spam-trap field on inquiries; admins can disable agents. Owners' own OpenRouter keys are encrypted at rest (Fernet, key derived from `AUTH_SECRET`) and never returned. Emails to visitors need consent, carry a signed unsubscribe link, and are capped per agent per day; preview tests only email the owner. CSV exports escape formula characters. Logo uploads are re-encoded as PNG (SVG refused). The website reader refuses private, loopback and link-local addresses on every redirect hop (SSRF protection). |
 | **Uploads** | Type allow-list, 10 MB cap, parsed in memory; only the extracted text is stored. Exception: files an agent owner uploads as knowledge (≤ 5 MB) are kept so they can be emailed as brochures, and are deleted with the agent. |
-| **Transport** | HTTPS everywhere (Vercel, Render, Atlas, Graph API). |
+| **Transport** | HTTPS for public services (Vercel, EC2/Render, Atlas, Graph API); backend port 8000 should remain private behind the reverse proxy. |
 | **Secrets** | Only in environment variables (`sync: false` in `render.yaml`); `.env` files are git-ignored; nothing secret ships in the frontend. |
 
 ## Known limitations
@@ -32,8 +32,9 @@ You'll get a reply within 7 days. Please give a reasonable time to fix the issue
   signed-in client could still use up the shared OpenRouter or search quota through the main chat.
 - **Session tokens live in `localStorage`**, so they can be read by any script running on the site (for example, if a
   cross-site scripting bug were ever introduced). Markdown is rendered without raw HTML to reduce that risk.
-- **The MongoDB network allow-list is open** (`0.0.0.0/0`) because Render's free plan has no fixed IP; security relies
-  on a strong database password.
+- **MongoDB network access depends on provider egress.** Keep Atlas access scoped to known backend egress IPs when
+  practical. Render free-tier egress may not be stable; confirm its current networking options before adding it.
+  Avoid `0.0.0.0/0` where a narrower rule works, and remove temporary rules after testing.
 - **`/web` links work for the first claimer:** if a link leaks before the owner opens it, someone else could claim the
   chat.
 - **Widget origin checks stop browsers, not scripts:** a script can send any `Origin`, so rate limits and the daily cap are what protect the AI quota.
@@ -45,3 +46,7 @@ You'll get a reply within 7 days. Please give a reasonable time to fix the issue
 - Rotate the Meta, OpenRouter, Brevo and Tavily keys if they're ever exposed; changing `AUTH_SECRET` signs everyone
   out.
 - Keep dependencies updated (`pip list --outdated`, `npm outdated`) and review `npm audit`.
+
+## Account model keys
+
+The backend encrypts saved provider keys with Fernet before storing them in `user_model_configs`. Key derivation includes the account, feature scope and provider. Settings responses show only the last four characters. Browser startup removes legacy shared model settings. Users must enter those keys again. Keep server secrets out of browser builds and logs. Website visitors use the agent owner's model configuration.

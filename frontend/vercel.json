@@ -1,5 +1,6 @@
 {
   "cleanUrls": true,
+  "trailingSlash": false,
   "rewrites": [
     {
       "source": "/api/:path((?!zenoxi-primary$|zenoxi-render$).+)",
@@ -26,19 +27,31 @@
       "destination": "/"
     },
     {
+      "source": "/messaging",
+      "destination": "/"
+    },
+    {
       "source": "/resume-tools",
       "destination": "/"
     },
     {
-      "source": "/guided-resume-builder",
-      "destination": "/"
-    },
-    {
-      "source": "/project-coach",
-      "destination": "/"
-    },
-    {
       "source": "/faq",
+      "destination": "/"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/"
+    },
+    {
+      "source": "/terms",
+      "destination": "/"
+    },
+    {
+      "source": "/data-deletion",
+      "destination": "/"
+    },
+    {
+      "source": "/sitemap",
       "destination": "/"
     },
     {
@@ -51,6 +64,26 @@
     },
     {
       "source": "/resume",
+      "destination": "/"
+    },
+    {
+      "source": "/jobs",
+      "destination": "/"
+    },
+    {
+      "source": "/whatsnew",
+      "destination": "/"
+    },
+    {
+      "source": "/docs",
+      "destination": "/"
+    },
+    {
+      "source": "/support",
+      "destination": "/"
+    },
+    {
+      "source": "/settings",
       "destination": "/"
     }
   ],
@@ -76,10 +109,10 @@
     { "source": "/website-agent", "headers": [{ "key": "Cache-Control", "value": "no-store, max-age=0, must-revalidate" }] },
     { "source": "/instagram", "headers": [{ "key": "Cache-Control", "value": "no-store, max-age=0, must-revalidate" }] },
     { "source": "/whatsapp", "headers": [{ "key": "Cache-Control", "value": "no-store, max-age=0, must-revalidate" }] },
+    { "source": "/messaging", "headers": [{ "key": "Cache-Control", "value": "no-store, max-age=0, must-revalidate" }] },
     { "source": "/resume-tools", "headers": [{ "key": "Cache-Control", "value": "no-store, max-age=0, must-revalidate" }] },
-    { "source": "/guided-resume-builder", "headers": [{ "key": "Cache-Control", "value": "no-store, max-age=0, must-revalidate" }] },
-    { "source": "/project-coach", "headers": [{ "key": "Cache-Control", "value": "no-store, max-age=0, must-revalidate" }] },
     { "source": "/faq", "headers": [{ "key": "Cache-Control", "value": "no-store, max-age=0, must-revalidate" }] },
+    { "source": "/sitemap", "headers": [{ "key": "Cache-Control", "value": "no-store, max-age=0, must-revalidate" }] },
     { "source": "/admin", "headers": [{ "key": "Cache-Control", "value": "no-store, max-age=0, must-revalidate" }] },
     { "source": "/agents", "headers": [{ "key": "Cache-Control", "value": "no-store, max-age=0, must-revalidate" }] },
     { "source": "/resume", "headers": [{ "key": "Cache-Control", "value": "no-store, max-age=0, must-revalidate" }] },

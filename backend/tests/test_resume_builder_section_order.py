@@ -166,6 +166,14 @@ CERTIFICATIONS
             ]}],
             "certifications": [{"name": "Python Basics", "issuer": "Sample Academy"}],
         }
+        ai = patch.object(main, "builder_guidance", return_value={"summary": (
+            "Entry-level Software Developer with experience using Python and Flask to build a search tool for students. "
+            "Developed an API that lets students find class notes by course and filter results by keyword. "
+            "During an internship, built Python scripts to organize weekly reports, flag invalid records and prepare a dashboard for support staff reviewing incoming requests. "
+            "Aims to help teams build clear reporting tools and accessible search features."
+        )})
+        ai.start()
+        self.addCleanup(ai.stop)
         jd = "We are hiring a Software Developer with Python, SQL and testing experience."
         analysis = await main.resume_analyze(
             jd, file=None, resume_text=None, project_notes="",
@@ -211,7 +219,7 @@ CERTIFICATIONS
         self.assertIn("Tested class-note search with sample queries.", " ".join(tested["resume"]["projects"][0]["bullets"]))
         self.assertFalse(any("Testing" in group["items"] for group in tested["resume"]["skills"]))
 
-    async def test_builder_optimizer_groups_verified_facts_into_longer_bullets(self):
+    async def test_builder_optimizer_preserves_each_verified_bullet_in_order(self):
         from app import main
         from reportlab.pdfbase.pdfmetrics import stringWidth
 
@@ -233,8 +241,7 @@ CERTIFICATIONS
         self.assertNotIn("React", " ".join(bullets))
         self.assertIn("What did you build, change, or test with React?", optimized["prompts"])
         self.assertGreaterEqual(len(bullets), 3)
-        self.assertLess(len(bullets), len(facts))
-        self.assertGreater(stringWidth(bullets[0], "Times-Roman", 9.6), 480)
+        self.assertEqual(bullets, facts)
         draft = resume.clean_resume({"name": "Sample Candidate", "projects": [{"name": "Document Search", "bullets": bullets}]})
         pdf, _, _ = resume.render_builder_pdf(draft, "one")
         pdf_text = " ".join(PdfReader(io.BytesIO(pdf)).pages[0].extract_text().split())
@@ -361,5 +368,6 @@ CERTIFICATIONS
                 details=notes, confirmed_context=[context],
             ), user={})
             search.assert_awaited_once()
-        self.assertIn(f"Project context: {context}", confirmed["bullets"])
+        self.assertIn(context, " ".join(confirmed["bullets"]))
+        self.assertNotIn("Project context:", " ".join(confirmed["bullets"]))
         self.assertIn("Tested voice commands with the robot.", " ".join(confirmed["bullets"]))

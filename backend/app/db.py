@@ -12,6 +12,12 @@ async def connect_db():
     )
     await client.admin.command("ping")
     database = client[settings.mongodb_database]
+    await database.user_model_configs.create_index("owner_id")
+    await database.resume_history.create_index([("owner_id", 1), ("created_at", -1)])
+    await database.resume_history.create_index(
+        [("owner_id", 1), ("fingerprint", 1)], unique=True, sparse=True,
+    )
+    await database.team_invites.create_index([("owner_id", 1), ("created_at", -1)])
     await database.chats.create_index("updated_at")
     await database.messages.create_index([("chat_id", 1), ("created_at", 1)])
     await database.documents.create_index([("chat_id", 1), ("created_at", 1)])
@@ -21,6 +27,7 @@ async def connect_db():
     await database.agents.create_index("public_key", unique=True)
     await database.agents.create_index([("owner_id", 1), ("created_at", -1)])
     await database.agent_sources.create_index([("agent_id", 1), ("created_at", 1)])
+    await database.agent_messages.create_index([("agent_id", 1), ("role", 1), ("created_at", 1)])
     await database.agent_messages.create_index([("conversation_id", 1), ("created_at", 1)])
     await database.agent_leads.create_index([("agent_id", 1), ("created_at", -1)])
     await database.agent_usage.create_index("day")

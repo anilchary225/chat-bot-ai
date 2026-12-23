@@ -13,10 +13,10 @@ important request.
                                       │ HTTPS (JSON, NDJSON stream, multipart)
                                       │ Authorization: Bearer <session token>
                                       ▼
-  Meta (WhatsApp, ──── webhooks ─► ┌──────────────────────────────┐ ──► OpenRouter (AI replies)
-  Instagram)       ◄── Graph API ─ │  Backend API (Render)        │ ──► Tavily / ddgs (web search)
+  Meta (WhatsApp, ──── webhooks ─► ┌──────────────────────────────┐ ──► Bedrock/OpenRouter (AI replies)
+  Instagram)       ◄── Graph API ─ │  Backend API (EC2 primary)   │ ──► Tavily / ddgs (web search)
                                    │  FastAPI, Python 3.12        │ ──► Brevo or SMTP (email codes)
-                                   │  chat-bot-ai-ouc2.onrender…  │ ──► Google (ID token checks)
+                                   │  Render backup API           │ ──► Google (ID token checks)
                                    └──────────────┬───────────────┘
                                                   │
                                                   ▼
@@ -27,24 +27,25 @@ important request.
 
 | Component | Responsibility |
 |---|---|
-| **Frontend** (`frontend/`) | Single-page React app: sign-in, chat UI, file uploads, resume tool, "Continue on…" linking. Hosted on Vercel, which also serves `/privacy`, `/terms` and `/data-deletion`. |
-| **Backend** (`backend/app/`) | REST API, streaming chat, auth, document parsing, resume analysis and rendering, Meta webhooks. Stateless apart from MongoDB, so it can restart or scale freely. |
-| **MongoDB Atlas** | All persistent data: users, sessions, chats, messages, document text, channel links. |
-| **OpenRouter** | Generates replies. The backend sends the prompt and streams tokens back. |
+| **Frontend** (`frontend/`) | React app hosted on Vercel. `/api` proxies to the configured primary and `/render-api` is a separate Render route; proxy requests are not automatically retried against Render. |
+| **Backend** (`backend/app/`) | FastAPI on EC2 primary and Render backup: chat, auth, document parsing, resume analysis and rendering, guided-builder drafts, anonymous site metrics and Meta webhooks. |
+| **MongoDB Atlas** | Persistent user, chat, agent, builder-draft and anonymous aggregate event data. Resume source files and generated resume text are not saved by resume workflows. |
+| **Bedrock / OpenRouter** | Backend model providers. EC2 can use its instance role for Bedrock; OpenRouter remains available according to server configuration. |
 | **Meta Graph API** | Delivers WhatsApp/Instagram messages to the backend (webhooks) and sends Zenoxi's replies. |
 
 ## Backend modules
 
 | File | Purpose |
 |---|---|
-| `main.py` | FastAPI app, CORS, chat/document/link-code/resume endpoints, access checks (`load_chat`). |
+| `main.py` | FastAPI app, CORS, chat/document/link-code/resume/builder/metrics endpoints, access checks (`load_chat`). |
 | `chat_core.py` | Channel-independent conversation logic: prompts, `prepare_turn`, `run_turn`, `save_reply`, serializers, chat keys. |
 | `auth.py` | Email-code sign-up/sign-in, Google sign-in, sessions, the `current_user` dependency. |
 | `mailer.py` + `templates/` | Renders and sends the verification email (Brevo HTTP API, SMTP, or log fallback). |
 | `channels.py` | WhatsApp and Instagram webhooks, commands (`link`, `/web`, `/new`, `/search`), Graph API senders, formatting. |
 | `documents.py` | Text extraction (PDF, DOCX, text formats), chunking and relevant-passage selection. |
 | `search.py` | Web search via Tavily, with fallback engines, retries and a quota cooldown. |
-| `resume.py` | ATS analysis (keywords, formatting checks), AI tailoring prompt, one-page PDF and DOCX rendering. |
+| `resume.py` | ATS skill/format analysis, evidence-grounded summary and project tailoring, role suggestions, Project Coach support, and one-page PDF/DOCX rendering. |
+| `site_metrics.py` | Idempotent anonymous visit and resume-generation counts for landing-page and admin statistics. |
 | `agents.py` | Website Agents: owner endpoints (interview, profile, knowledge, settings, test, leads), the public widget API (domain checks, rate limits, inquiries) and admin endpoints. |
 | `agent_extras.py` | Website Agents Phase 2/3: lead management, Excel/CSV export, emails (alerts, confirmations with brochures, follow-ups, reports), avatars, owner AI keys, analytics, unanswered inbox, scheduled jobs. |
 | `admin.py` | Platform admin API: overview and activity, users (block, delete), agents, email log, system health, run jobs. |
@@ -63,6 +64,8 @@ important request.
 | `email_codes` | `_id` = email, `code_hash`, `purpose`, `attempts`, `sent_at`, `sends[]`, `expires_at` | One pending code per email; TTL after 10 minutes. |
 | `chats` | `title`, `owner_id`, `access_key`, `channels[]`, `created_at`, `updated_at` | `owner_id` is the signed-in user. `access_key` exists for chats linked to or started on a messaging app. |
 | `messages` | `chat_id`, `role` (`user`/`assistant`), `content`, `channel` (`web`/`whatsapp`/`instagram`), `sources[]`, `attachments[]`, `created_at` | Every message from every channel lives here, which is what makes chats continue across apps. |
+| `resume_builder_drafts` | user `_id`, `draft`, `revision`, `updated_at` | One revisioned guided-builder draft per signed-in user. |
+| `site_events` | `_id` = metric plus anonymous event UUID, `metric`, `day` | Deduplicated site visits and successful resume generations; resume contents are not stored in this collection. |
 | `documents` | `chat_id`, `filename`, `kind`, `size`, `pages`, `chars`, `text`, `created_at` | Extracted text only (max 1.5M characters); original files are not stored. |
 | `channel_links` | `_id` = `"<channel>:<user id>"`, `chat_id` | Which chat a WhatsApp number or Instagram user is currently in. |
 | `link_codes` | `_id` = 6-character code, `chat_id`, `expires_at` | One-time codes for "Continue on…"; TTL after 15 minutes. |
@@ -157,6 +160,16 @@ formatting checks (25%). `/api/resume/tailor` asks the model for strict JSON, wi
 retries once on invalid JSON, then re-scores the result. `/api/resume/pdf` lays the resume out with reportlab and
 shrinks font size and spacing step by step until it fits one A4 page; `/api/resume/docx` uses the same layout and
 scale. Resume data is not stored.
+
+### Guided resume builder and Project Coach
+The authenticated builder can import a resume, save a revisioned draft, preview A4 fit and ATS analysis, suggest
+roles from resume evidence, and draft an editable Professional Summary grounded in the source resume and optional
+job description. A target role may be supplied with or without an uploaded resume. Project Coach organizes user-
+provided problem, personal work and outcome facts into candidate bullets and asks follow-up questions when evidence
+is missing. Both workflows validate generated content against the user's source details.
+
+Landing-page visit and successful-generation counters use anonymous UUIDs and MongoDB upserts for deduplication.
+They are aggregate counts, not unique-person analytics.
 
 ## Design decisions
 

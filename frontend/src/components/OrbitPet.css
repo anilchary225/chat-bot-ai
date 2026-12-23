@@ -1,0 +1,386 @@
+.orbit-pet-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9990;
+  overflow: hidden;
+}
+
+.orbit-pet-anchor {
+  position: fixed;
+  bottom: 14px;
+  left: 0;
+  width: 86px;
+  height: 94px;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  cursor: grab;
+  will-change: transform;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.orbit-pet-anchor.is-dragging {
+  cursor: grabbing;
+}
+
+.orbit-pet-shadow {
+  position: fixed;
+  bottom: 14px;
+  left: 0;
+  width: 52px;
+  height: 10px;
+  border-radius: 999px;
+  background: radial-gradient(ellipse at center, rgba(9, 9, 11, 0.24) 0%, rgba(9, 9, 11, 0) 72%);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+[data-theme="dark"] .orbit-pet-shadow {
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0) 72%);
+}
+
+.orbit-pet-sprite-wrap {
+  position: relative;
+  width: 82px;
+  height: 89px;
+  transform-origin: center center;
+  will-change: transform;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  transition: filter 0.16s ease;
+}
+
+.orbit-pet-sprite-wrap.is-hurt {
+  filter: drop-shadow(0 0 14px rgba(239, 68, 68, 0.55));
+}
+
+.orbit-pet-sprite-sheet {
+  width: 82px;
+  height: 89px;
+  background-repeat: no-repeat;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 12px rgba(255, 106, 43, 0.18));
+}
+
+/* Speech / Emotion / Interactive Question Bubble */
+.orbit-pet-bubble-pos {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(calc(-50% + var(--bubble-shift, 0px)));
+  pointer-events: none;
+  z-index: 4;
+}
+
+.orbit-pet-bubble-pos.is-align-right {
+  left: auto;
+  right: 8px;
+  transform: none;
+}
+
+.orbit-pet-bubble-pos.is-align-left {
+  left: 8px;
+  right: auto;
+  transform: none;
+}
+
+.orbit-pet-bubble-pos.is-below {
+  bottom: auto;
+  top: calc(100% + 8px);
+}
+
+.orbit-pet-bubble {
+  position: relative;
+  width: max-content;
+  max-width: min(248px, calc(100vw - 28px));
+  padding: 7px 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.97);
+  border: 1px solid rgba(9, 9, 11, 0.1);
+  box-shadow: 0 12px 28px -8px rgba(9, 9, 11, 0.22);
+  color: #18181b;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  text-align: center;
+  pointer-events: none;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  backdrop-filter: blur(10px);
+}
+
+.orbit-pet-bubble.is-interactive {
+  pointer-events: auto;
+}
+
+.orbit-pet-bubble.is-hurt {
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #dc2626;
+}
+
+.orbit-pet-bubble::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: clamp(16px, calc(50% - var(--bubble-shift, 0px)), calc(100% - 16px));
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  border-right: 1px solid rgba(9, 9, 11, 0.1);
+  border-bottom: 1px solid rgba(9, 9, 11, 0.1);
+  transform: translate(-50%, -4px) rotate(45deg);
+}
+
+.orbit-pet-bubble-pos.is-align-right .orbit-pet-bubble::after {
+  left: auto;
+  right: 18px;
+  transform: translate(0, -4px) rotate(45deg);
+}
+
+.orbit-pet-bubble-pos.is-align-left .orbit-pet-bubble::after {
+  left: 18px;
+  right: auto;
+  transform: translate(0, -4px) rotate(45deg);
+}
+
+.orbit-pet-bubble-pos.is-below .orbit-pet-bubble::after {
+  top: auto;
+  bottom: 100%;
+  border-right: none;
+  border-bottom: none;
+  border-left: 1px solid rgba(9, 9, 11, 0.1);
+  border-top: 1px solid rgba(9, 9, 11, 0.1);
+  transform: translate(-50%, 4px) rotate(45deg);
+}
+
+[data-theme="dark"] .orbit-pet-bubble {
+  background: rgba(24, 24, 28, 0.96);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #fafafa;
+  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.58);
+}
+
+[data-theme="dark"] .orbit-pet-bubble.is-hurt {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.38);
+}
+
+[data-theme="dark"] .orbit-pet-bubble::after {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.orbit-pet-bubble-replies {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+
+.orbit-pet-reply-btn {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: none;
+  background: #ff6a2b;
+  color: #ffffff;
+  font-size: 0.65rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+.orbit-pet-reply-btn:hover {
+  background: #ea580c;
+  transform: scale(1.06);
+}
+
+/* 2D Emotion Icon Badge floating near Orbit's head */
+.orbit-pet-emotion-badge {
+  position: absolute;
+  top: -10px;
+  right: -4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(9, 9, 11, 0.1);
+  box-shadow: 0 6px 14px -4px rgba(9, 9, 11, 0.18);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  pointer-events: none;
+  z-index: 3;
+}
+
+[data-theme="dark"] .orbit-pet-emotion-badge {
+  background: rgba(24, 24, 28, 0.94);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+/* Floating Emotion Particles */
+.orbit-pet-particles {
+  position: absolute;
+  inset: -32px -18px 40px -18px;
+  pointer-events: none;
+}
+
+.orbit-pet-particle {
+  position: absolute;
+  bottom: 24px;
+  font-size: 0.92rem;
+  line-height: 1;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* Firefly / Spark Target during Chase activity */
+.orbit-pet-spark {
+  position: fixed;
+  bottom: 42px;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: radial-gradient(circle, #fff7ed 0%, #fb923c 45%, rgba(255, 106, 43, 0) 75%);
+  box-shadow: 0 0 14px 4px rgba(255, 106, 43, 0.55);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+/* Hover / Focus Mini Activity Controls */
+.orbit-pet-controls {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(9, 9, 11, 0.1);
+  box-shadow: 0 8px 20px -6px rgba(9, 9, 11, 0.18);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.orbit-pet-anchor:hover .orbit-pet-controls,
+.orbit-pet-anchor:focus-within .orbit-pet-controls {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(-2px);
+}
+
+.orbit-pet-anchor.is-dragging .orbit-pet-controls {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.orbit-pet-anchor.has-bubble .orbit-pet-controls {
+  bottom: calc(100% + 52px);
+}
+
+[data-theme="dark"] .orbit-pet-controls {
+  background: rgba(24, 24, 28, 0.94);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.orbit-pet-ctrl-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: #52525b;
+  font-size: 0.7rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.orbit-pet-ctrl-btn:hover {
+  background: rgba(255, 106, 43, 0.14);
+  color: #ff6a2b;
+  transform: scale(1.08);
+}
+
+[data-theme="dark"] .orbit-pet-ctrl-btn {
+  color: #d4d4d8;
+}
+
+/* Minimized Corner Pill */
+.orbit-pet-wake-pill {
+  position: fixed;
+  bottom: 18px;
+  left: 18px;
+  z-index: 9990;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px 6px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(9, 9, 11, 0.1);
+  background: rgba(255, 255, 255, 0.94);
+  color: #18181b;
+  font-size: 0.76rem;
+  font-weight: 600;
+  box-shadow: 0 10px 24px -8px rgba(9, 9, 11, 0.18);
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.orbit-pet-wake-pill:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 106, 43, 0.45);
+}
+
+.orbit-pet-wake-thumb {
+  width: 22px;
+  height: 24px;
+  background-image: url("/orbit/sprites/idle.png");
+  background-size: 600% 100%;
+  background-position: 0% 0%;
+  background-repeat: no-repeat;
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .orbit-pet-wake-pill {
+  background: rgba(24, 24, 28, 0.94);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #fafafa;
+}
+
+@media (max-width: 640px) {
+  .orbit-pet-anchor {
+    width: 70px;
+    height: 78px;
+    bottom: 10px;
+  }
+
+  .orbit-pet-sprite-wrap,
+  .orbit-pet-sprite-sheet {
+    width: 68px;
+    height: 74px;
+  }
+
+  .orbit-pet-bubble {
+    font-size: 0.68rem;
+    padding: 5px 10px;
+  }
+}

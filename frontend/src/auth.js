@@ -27,6 +27,10 @@ let installed = false;
 export function installAuthFetch(apiBase) {
   if (installed) return;
   installed = true;
+  // Legacy keys have no owner. Never import them into the next signed-in account.
+  for (const scope of ["chat", "agents", "resume"]) {
+    try { localStorage.removeItem("zenoxi_api_cfg_" + scope); } catch { /* Storage disabled */ }
+  }
   const original = window.fetch.bind(window);
   const apiOrigin = new URL(apiBase || window.location.origin).origin;
   window.fetch = async (input, init = {}) => {

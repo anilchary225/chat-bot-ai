@@ -108,6 +108,8 @@ def serialize_chat(doc):
         "title": doc.get("title", "New chat"),
         "channels": doc.get("channels", []),
         "private": bool(doc.get("access_key")),
+        "pinned": bool(doc.get("pinned", False)),
+        "tagged": bool(doc.get("tagged", False)),
         "created_at": doc["created_at"].isoformat(),
         "updated_at": doc["updated_at"].isoformat(),
     }
@@ -121,6 +123,7 @@ def serialize_message(doc):
         "content": doc["content"],
         "channel": doc.get("channel", "web"),
         "sources": doc.get("sources", []),
+        **({"compare": doc["compare"]} if doc.get("compare") else {}),
         "attachments": doc.get("attachments", []),
         "created_at": doc["created_at"].isoformat(),
     }
@@ -195,6 +198,13 @@ async def prepare_turn(db, chat: dict, user_text: str, *, attachment_ids=(), cha
     history = [doc async for doc in db.messages.find({"chat_id": oid}).sort("created_at", -1).limit(HISTORY_LIMIT)]
     history.reverse()
     messages = [{"role": "system", "content": system_prompt(channel)}]
+    if channel == "web" and chat.get("owner_id"):
+        profile = await db.user_profiles.find_one({"user_id": chat["owner_id"]}) or {}
+        instructions = profile.get("instructions") or {}
+        if isinstance(instructions, dict):
+            preferences = " ".join(str(instructions.get(k) or "")[:1500] for k in ("aboutYou", "responseStyle")).strip()
+            if preferences:
+                messages.append({"role": "system", "content": "User preferences for this conversation: " + preferences})
     if chat_docs:
         messages.append({
             "role": "system",
@@ -222,11 +232,13 @@ async def add_web_results(turn: dict) -> list[dict]:
     return sources
 
 
-async def save_reply(db, oid, answer: str, sources: list[dict], channel: str = "web"):
+async def save_reply(db, oid, answer: str, sources: list[dict], channel: str = "web", *, compare=None):
     doc = {
         "chat_id": oid, "role": "assistant", "content": answer.strip(),
         "sources": sources, "channel": channel, "created_at": now(),
     }
+    if compare:
+        doc["compare"] = compare
     result = await db.messages.insert_one(doc)
     await db.chats.update_one({"_id": oid}, {"$set": {"updated_at": doc["created_at"]}})
     return result.inserted_id

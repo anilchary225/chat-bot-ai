@@ -5,6 +5,7 @@ import json
 import logging
 import time
 from contextlib import aclosing
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 
@@ -16,6 +17,24 @@ logger = logging.getLogger("uvicorn.error.zenoxi.openrouter")
 # No raw keys in cooldown state or logs.
 _cooldowns: dict[str, tuple[float, int]] = {}
 _RETRYABLE = {401, 402, 403, 404, 408, 429}
+
+
+# Request-local settings keep concurrent users and streaming responses isolated.
+custom_model = ContextVar("custom_model", default=None)
+PROVIDER_BASES = {
+    "openrouter": "https://openrouter.ai/api/v1",
+    "openai": "https://api.openai.com/v1",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "anthropic": "https://api.anthropic.com/v1",
+}
+
+
+def completion_target(api_key):
+    custom = custom_model.get()
+    if custom:
+        provider, model, key = custom
+        return PROVIDER_BASES[provider] + "/chat/completions", model, key
+    return settings.openrouter_base_url.rstrip("/") + "/chat/completions", settings.openrouter_model, api_key
 
 
 def _fingerprint(key: str) -> str:
@@ -56,7 +75,10 @@ def _retryable(exc: Exception) -> bool:
 
 def _cool_down(key: str, exc: Exception):
     status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else 503
-    wait = 60 if status in (402, 429) else 300 if status in (401, 403) else 15
+    # 5xx errors are usually short upstream hiccups. Keep the cooldown brief so
+    # a bounded request retry can recover instead of making every configured key
+    # appear unavailable for the whole resume retry window.
+    wait = 60 if status in (402, 429) else 300 if status in (401, 403) else 2 if status >= 500 else 15
     if isinstance(exc, httpx.HTTPStatusError):
         response = exc.response
         try:
@@ -114,9 +136,9 @@ def _parse(raw: str) -> dict:
         raise _error(502) from None
 
 
-async def _stream_chat(messages: list[dict], api_key: str | None = None, max_tokens: int | None = None):
-    url = f"{settings.openrouter_base_url.rstrip('/')}/chat/completions"
-    payload = {"model": settings.openrouter_model, "messages": messages, "stream": True, "temperature": 0.7,
+async def _stream_chat(messages: list[dict], api_key: str | None = None, max_tokens: int | None = None, temperature: float = 0.7):
+    url, model, api_key = completion_target(api_key)
+    payload = {"model": model, "messages": messages, "stream": True, "temperature": temperature,
                **({"max_tokens": max_tokens} if max_tokens else {})}
     timeout = httpx.Timeout(connect=5.0, read=25.0, write=10.0, pool=5.0)
     last_error = None
@@ -160,8 +182,8 @@ async def _stream_chat(messages: list[dict], api_key: str | None = None, max_tok
 
 async def _complete_chat(messages: list[dict], temperature: float = 0.3, max_tokens: int = 4000,
                         api_key: str | None = None) -> str:
-    url = f"{settings.openrouter_base_url.rstrip('/')}/chat/completions"
-    payload = {"model": settings.openrouter_model, "messages": messages,
+    url, model, api_key = completion_target(api_key)
+    payload = {"model": model, "messages": messages,
                "temperature": temperature, "max_tokens": max_tokens}
     timeout = httpx.Timeout(connect=5.0, read=25.0, write=10.0, pool=5.0)
     last_error = None
@@ -193,14 +215,14 @@ def _output_budget(messages: list[dict], requested: int | None) -> int:
     return min(requested or settings.llm_max_output_tokens, settings.llm_max_output_tokens)
 
 
-async def stream_chat(messages: list[dict], api_key: str | None = None, max_tokens: int | None = None):
+async def stream_chat(messages: list[dict], api_key: str | None = None, max_tokens: int | None = None, temperature: float = 0.7):
     budget = _output_budget(messages, max_tokens)
     deadline = time.monotonic() + 85
-    if settings.bedrock_model_id and not api_key:
+    if settings.bedrock_model_id and not api_key and not custom_model.get():
         started = time.monotonic()
         sent = False
         try:
-            payload = bedrock.request(settings.bedrock_model_id, messages, 0.7, budget)
+            payload = bedrock.request(settings.bedrock_model_id, messages, temperature, budget)
             async with aclosing(bedrock.stream(settings.aws_region, payload)) as source:
                 # Reserve time for OpenRouter if Bedrock cannot start the reply.
                 async with asyncio.timeout(15):
@@ -220,7 +242,7 @@ async def stream_chat(messages: list[dict], api_key: str | None = None, max_toke
             logger.warning("Bedrock stream failed error_type=%s output_started=%s", type(exc).__name__, sent)
             if sent:
                 raise RuntimeError("Bedrock stream interrupted") from None
-    stream = _stream_chat(messages, api_key=api_key, max_tokens=budget)
+    stream = _stream_chat(messages, api_key=api_key, max_tokens=budget, temperature=temperature)
     try:
         while True:
             remaining = deadline - time.monotonic()
@@ -243,7 +265,7 @@ async def complete_chat(messages: list[dict], temperature: float = 0.3, max_toke
     budget = _output_budget(messages, max_tokens)
     try:
         async with asyncio.timeout(40):
-            if settings.bedrock_model_id and not api_key:
+            if settings.bedrock_model_id and not api_key and not custom_model.get():
                 started = time.monotonic()
                 try:
                     payload = bedrock.request(settings.bedrock_model_id, messages, temperature, budget)

@@ -70,7 +70,7 @@ def knowledge_version(agent: dict) -> str:
 
 def cache_key(agent: dict, question: str) -> str:
     norm = " ".join(sorted(terms(question)))
-    digest = hashlib.sha1(f"{knowledge_version(agent)}|{norm}".encode()).hexdigest()[:20]
+    digest = hashlib.sha1(f"v2|{knowledge_version(agent)}|{norm}".encode()).hexdigest()[:20]
     return f"{agent['_id']}:{digest}"
 
 
