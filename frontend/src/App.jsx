@@ -43,6 +43,7 @@ import {
   Columns2,
   Command,
   ExternalLink,
+  FilePenLine,
   Home,
   Inbox,
   KeyRound,
@@ -1475,11 +1476,11 @@ function App({ user, onSignOut }) {
                           type="button"
                           className="indus-chat-btn"
                           onClick={() => openSaved(r)}
-                          title={`${r.title} (${r.mode})`}
+                          title={`${r.status === "in_progress" ? "Continue editing" : "Open"} ${r.title} (${r.mode})`}
                         >
-                          <FileText size={14} aria-hidden="true" />
+                          {r.status === "in_progress" ? <FilePenLine size={14} aria-hidden="true" /> : <FileText size={14} aria-hidden="true" />}
                           <span className="indus-resume-title">{r.title || r.target_role || "Saved resume"}
-                            <small>{[resumeTemplateLabel(r.resume?.template), (r.updated_at || r.created_at) && new Date(/(Z|[+-]\d\d:\d\d)$/.test(r.updated_at || r.created_at) ? (r.updated_at || r.created_at) : `${r.updated_at || r.created_at}Z`).toLocaleDateString(undefined, { month: "short", day: "numeric" })].filter(Boolean).join(" · ")}</small>
+                            <small>{[resumeTemplateLabel(r.resume?.template || r.workflow?.template), r.status === "in_progress" && "In progress", (r.updated_at || r.created_at) && new Date(/(Z|[+-]\d\d:\d\d)$/.test(r.updated_at || r.created_at) ? (r.updated_at || r.created_at) : `${r.updated_at || r.created_at}Z`).toLocaleDateString(undefined, { month: "short", day: "numeric" })].filter(Boolean).join(" · ")}</small>
                           </span>
                         </button>
                         <button

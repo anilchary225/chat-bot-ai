@@ -4627,6 +4627,10 @@ button.adm-alert { cursor: pointer; }
 .resume-entry .resume-remove { opacity: .7; }
 .resume-entry:hover .resume-remove, .resume-entry:focus-within .resume-remove { opacity: 1; }
 @media (hover: none) { .resume-entry .resume-remove { opacity: 1; } }
+.rt-autosave-status { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 8px auto 0; color: var(--muted); font-size: 13px; text-align: center; }
+.rt-autosave-status svg { flex: 0 0 auto; color: #16804b; }
+.rt-autosave-status.is-error, .rt-autosave-status.is-error svg { color: #c2413a; }
+.resume-entry .resume-open:focus-visible, .resume-entry .resume-remove:focus-visible { outline: 3px solid #ff6a2b; outline-offset: 2px; }
 
 @media (max-width: 700px) {
   .indus-shell .rt-pipeline-card { padding: 14px; }
@@ -9008,7 +9012,7 @@ button.adm-alert { cursor: pointer; }
 .resume-open strong, .resume-open small { display: block; overflow-wrap: anywhere; }
 .resume-open strong { font-size: 15px; font-weight: 600; }
 .resume-open small { color: var(--muted); margin-top: 4px; font-size: 13px; }
-.resume-open span:last-child { font-size: 13px; font-weight: 600; }
+.resume-open span:last-child { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; }
 .resume-open:hover strong { text-decoration: underline; }
 .resume-entry .resume-remove { justify-content: center; color: var(--muted); width: 44px; height: 44px; border-radius: 10px; }
 .resume-remove:hover { color: #dc3636; background: #dc363615; }

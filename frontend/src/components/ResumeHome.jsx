@@ -57,7 +57,7 @@ export default function ResumeHome({ api, resumes, loading, error, retry, onSele
     return false;
   }
 
-  const items = draft ? [draft, ...resumes].sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "")) : resumes;
+  const items = draft ? [draft, ...resumes].sort((a, b) => (b.updated_at || b.created_at || "").localeCompare(a.updated_at || a.created_at || "")) : resumes;
   return (
     <div className="resume-home">
       <WorkspaceBanner kind="resume" title="Build a resume for your next role"
@@ -74,15 +74,17 @@ export default function ResumeHome({ api, resumes, loading, error, retry, onSele
         <p className="resume-empty">Choose “Save draft” in Guided Resume or “Save to History” after tailoring to find your work here.</p>}
       {items.map((item) => {
         const guided = item.id === "guided";
-        const Icon = guided ? FilePenLine : FileText;
+        const inProgress = item.status === "in_progress";
+        const Icon = guided || inProgress ? FilePenLine : FileText;
+        const template = item.resume?.template || item.workflow?.template;
         return (
           <div key={item.id} className={`resume-entry${confirmingDelete === item.id ? " is-confirming" : ""}`}>
             <button type="button" className="resume-open" onClick={() => guided ? onSelect("builder") : onOpen(item)}>
               <Icon size={21} />
               <span><strong>{item.title}</strong>
-                <small>{[guided ? item.mode : templateLabel(item.resume?.template), savedDate(item.updated_at || item.created_at), item.tagged && "Tagged"].filter(Boolean).join(" · ")}</small>
+                <small>{[guided ? item.mode : templateLabel(template), inProgress && "In progress", savedDate(item.updated_at || item.created_at), item.tagged && "Tagged"].filter(Boolean).join(" · ")}</small>
               </span>
-              <span>{guided ? "Continue" : "Open"}</span>
+              <span>{guided || inProgress ? <><FilePenLine size={14} /> Continue</> : "Open"}</span>
             </button>
             <button type="button" className="resume-remove" aria-label={`Delete ${item.mode} — ${item.title}`}
               title="Delete" disabled={guided && pending} onClick={() => setConfirmingDelete(confirmingDelete === item.id ? null : item.id)}>

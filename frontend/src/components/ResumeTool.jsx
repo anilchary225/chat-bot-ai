@@ -363,6 +363,8 @@ function ProjectDemos({ projects }) {
 }
 
 export default function ResumeTool({ api, externalView, onViewChange, onHistorySaved, savedItem, onOpened }) {
+  const onHistorySavedRef = useRef(onHistorySaved);
+  onHistorySavedRef.current = onHistorySaved;
   const [internalView, setInternalView] = useState("tailor");
   const view = externalView || internalView;
   const setView = (next) => {
@@ -406,8 +408,17 @@ export default function ResumeTool({ api, externalView, onViewChange, onHistoryS
   const [historySaving, setHistorySaving] = useState(false);
   const [historySaved, setHistorySaved] = useState(false);
   const [savedHistoryId, setSavedHistoryId] = useState(null);
+  const [workflowDraftId, setWorkflowDraftId] = useKept("workflowDraftId", null);
+  const [workflowSaveState, setWorkflowSaveState] = useState("");
+  const [workflowSaveError, setWorkflowSaveError] = useState("");
   const [savedSnapshot, setSavedSnapshot] = useState("");
   const [historyError, setHistoryError] = useState("");
+  const workflowDraftIdRef = useRef(workflowDraftId);
+  workflowDraftIdRef.current = workflowDraftId;
+  const workflowQueueRef = useRef(Promise.resolve());
+  const workflowVersionRef = useRef(0);
+  const workflowSourceRef = useRef("");
+  const workflowFinalizingRef = useRef(false);
   useEffect(() => {
     setCoverLetter("");
     setCoverError("");
@@ -462,6 +473,97 @@ export default function ResumeTool({ api, externalView, onViewChange, onHistoryS
     && analyzedInputs?.jd === jd.trim();
 
   useEffect(() => {
+    if (resumeText) workflowSourceRef.current = resumeText;
+  }, [resumeText]);
+
+  useEffect(() => {
+    if (!hasResume || historySaved || view !== "tailor") return undefined;
+    const savedStage = stage === "analyzing" || stage === "tailoring"
+      ? (analysis ? "analyzed" : "input") : stage;
+    const sourceText = mode === "paste" ? pasted.trim() : (resumeText || workflowSourceRef.current || "");
+    const workflow = {
+      version: 1,
+      input_mode: mode,
+      stage: savedStage,
+      candidate_type: candidateType,
+      template: templateStyle,
+      target_role: targetRole,
+      source_text: sourceText,
+      pasted: mode === "paste" ? pasted : "",
+      file_name: file?.name || "",
+      builder_resume: mode === "builder" ? builderResume : null,
+      project_name: projectName,
+      project_purpose: projectPurpose,
+      project_work: projectWork,
+      project_outcome: projectOutcome,
+      project_live_url: projectLiveUrl,
+      analysis,
+      analyzed_inputs: analysis ? {
+        jd: analyzedInputs?.jd || jd.trim(),
+        project_notes: analyzedInputs?.projectNotes || projectNotes.trim(),
+      } : null,
+      result,
+      error,
+      steps,
+      skill_choices: skillChoices,
+      confirmed_skills: confirmedSkills,
+      question_plan: questionPlan,
+      question_answers: questionAnswers,
+      question_index: questionIndex,
+      retry_general: retryGeneral,
+    };
+    const title = targetRole.trim() || file?.name || builderResume?.name || "Resume draft";
+    const version = ++workflowVersionRef.current;
+    const timer = window.setTimeout(() => {
+      workflowQueueRef.current = workflowQueueRef.current.catch(() => {}).then(async () => {
+        if (version !== workflowVersionRef.current || workflowFinalizingRef.current) return;
+        if (version === workflowVersionRef.current) setWorkflowSaveState("saving");
+        setWorkflowSaveError("");
+        const form = new FormData();
+        form.append("workflow_json", JSON.stringify(workflow));
+        form.append("title", title.slice(0, 140));
+        form.append("target_role", targetRole.trim());
+        form.append("job_description", jd.trim());
+        if (sourceText) form.append("source_text", sourceText);
+        else if (mode === "file" && file) form.append("file", file);
+        const id = workflowDraftIdRef.current;
+        if (id) form.append("draft_id", id);
+        try {
+          let response = await fetch(`${api}/api/resume/history/drafts`, { method: "POST", body: form });
+          if (response.status === 404 && id) {
+            form.delete("draft_id");
+            response = await fetch(`${api}/api/resume/history/drafts`, { method: "POST", body: form });
+          }
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.detail || "Could not save resume progress.");
+          if (version !== workflowVersionRef.current) return;
+          workflowDraftIdRef.current = data.id;
+          setWorkflowDraftId(data.id);
+          setSavedHistoryId(data.id);
+          if (!sourceText && data.source_text) {
+            workflowSourceRef.current = data.source_text;
+            setResumeText(data.source_text);
+          }
+          onHistorySavedRef.current?.();
+          if (version === workflowVersionRef.current) setWorkflowSaveState("saved");
+        } catch (err) {
+          if (version === workflowVersionRef.current) {
+            setWorkflowSaveState("error");
+            setWorkflowSaveError(err?.message || "Could not save resume progress.");
+          }
+        }
+      });
+    }, 350);
+    // Leave the last pending save alive on component unmount so changing to
+    // Home or another tool still writes the most recent workflow snapshot.
+    // New edits and explicit resets invalidate stale timers with the version ref.
+    return undefined;
+  }, [api, view, hasResume, historySaved, mode, file, pasted, jd, targetRole, candidateType, templateStyle,
+    builderResume, resumeText, projectName, projectPurpose, projectWork, projectOutcome, projectLiveUrl,
+    analysis, analyzedInputs, result, error, steps, skillChoices, confirmedSkills, questionPlan, questionAnswers,
+    questionIndex, retryGeneral, stage, projectNotes]);
+
+  useEffect(() => {
     setRoleSuggestions([]);
     setRoleStatus("");
     const job = jd.trim();
@@ -496,6 +598,22 @@ export default function ResumeTool({ api, externalView, onViewChange, onHistoryS
     const ext = f.name.split(".").pop().toLowerCase();
     if (!["pdf", "docx", "txt", "md"].includes(ext)) { setError("Use a PDF, Word (.docx) or text resume."); return; }
     if (f.size > 10 * 1024 * 1024) { setError("Resume files can be up to 10 MB."); return; }
+    workflowVersionRef.current += 1;
+    workflowFinalizingRef.current = false;
+    workflowSourceRef.current = "";
+    workflowDraftIdRef.current = null;
+    setWorkflowDraftId(null);
+    setSavedHistoryId(null);
+    setSavedSnapshot("");
+    setHistorySaved(false);
+    setWorkflowSaveState("");
+    setWorkflowSaveError("");
+    setResumeText("");
+    setAnalysis(null);
+    setAnalyzedInputs(null);
+    setResult(null);
+    setStage("input");
+    setSteps({});
     setError("");
     setFile(f);
   };
@@ -539,7 +657,6 @@ export default function ResumeTool({ api, externalView, onViewChange, onHistoryS
 
   const runTailor = async (answers = questionAnswers) => {
     if (!analysisIsCurrent || !projectComplete) return;
-    setSavedHistoryId(null); setSavedSnapshot(""); setHistorySaved(false);
     setStage("tailoring");
     setSteps({});
     setError("");
@@ -601,7 +718,6 @@ export default function ResumeTool({ api, externalView, onViewChange, onHistoryS
 
   const runGeneralTailor = async () => {
     if (!canTailorGeneral) return;
-    setSavedHistoryId(null); setSavedSnapshot(""); setHistorySaved(false);
     setStage("tailoring");
     setError("");
     setAnalysis(null);
@@ -684,6 +800,13 @@ export default function ResumeTool({ api, externalView, onViewChange, onHistoryS
   };
 
   const reset = () => {
+    workflowVersionRef.current += 1;
+    workflowFinalizingRef.current = false;
+    workflowSourceRef.current = "";
+    workflowDraftIdRef.current = null;
+    setWorkflowDraftId(null);
+    setWorkflowSaveState("");
+    setWorkflowSaveError("");
     setStage("input"); setAnalysis(null); setResult(null); setError(""); setFile(null); setPasted(""); setJd("");
     setTemplateStyle("classic");
     setAnalyzedInputs(null); setResumeText(""); setTargetRole(""); setProjectName("");
@@ -706,6 +829,63 @@ export default function ResumeTool({ api, externalView, onViewChange, onHistoryS
 
   useEffect(() => {
     if (!savedItem?.resume) return;
+    if (savedItem.status === "in_progress" && savedItem.workflow) {
+      const workflow = savedItem.workflow;
+      const sourceText = savedItem.source_text || workflow.source_text || workflow.pasted || "";
+      const inputMode = workflow.input_mode === "builder" && workflow.builder_resume ? "builder" : "paste";
+      const restoredBuilder = inputMode === "builder" ? workflow.builder_resume : null;
+      const restoredPaste = inputMode === "paste" ? (workflow.pasted || sourceText) : "";
+      const restoredJob = savedItem.job_description || "";
+      const restoredProjectNotes = [
+        ["Purpose", workflow.project_purpose || ""],
+        ["Implementation", workflow.project_work || ""],
+        ["Outcome", workflow.project_outcome || ""],
+      ].filter(([, value]) => value.trim()).map(([label, value]) => `- ${label}: ${value.trim()}`).join("\n");
+      const restoredAnalysis = workflow.analysis || null;
+      const restoredStage = workflow.stage === "analyzing" || workflow.stage === "tailoring"
+        ? (restoredAnalysis ? "analyzed" : "input") : (workflow.stage || "input");
+
+      setMode(inputMode);
+      setFile(null);
+      setPasted(restoredPaste);
+      setBuilderResume(restoredBuilder);
+      setJd(restoredJob);
+      setTargetRole(savedItem.target_role || workflow.target_role || "");
+      setTemplateStyle(workflow.template || savedItem.resume.template || preferredTemplate);
+      setCandidateType(workflow.candidate_type || "fresher");
+      setResumeText(sourceText);
+      workflowSourceRef.current = sourceText;
+      setAnalysis(restoredAnalysis);
+      setAnalyzedInputs(restoredAnalysis ? {
+        resumeInput: inputMode === "builder" ? restoredBuilder : restoredPaste,
+        jd: workflow.analyzed_inputs?.jd || restoredJob.trim(),
+        projectNotes: workflow.analyzed_inputs?.project_notes || restoredProjectNotes,
+      } : null);
+      setResult(workflow.result || null);
+      setError(workflow.error || "");
+      setSteps(workflow.steps || {});
+      setSkillChoices(workflow.skill_choices || []);
+      setConfirmedSkills(workflow.confirmed_skills || []);
+      setQuestionPlan(workflow.question_plan || []);
+      setQuestionAnswers(workflow.question_answers || {});
+      setQuestionIndex(workflow.question_index || 0);
+      setRetryGeneral(Boolean(workflow.retry_general));
+      setProjectName(workflow.project_name || "");
+      setProjectPurpose(workflow.project_purpose || "");
+      setProjectWork(workflow.project_work || "");
+      setProjectOutcome(workflow.project_outcome || "");
+      setProjectLiveUrl(workflow.project_live_url || "");
+      setSavedHistoryId(savedItem.id);
+      workflowDraftIdRef.current = savedItem.id;
+      setWorkflowDraftId(savedItem.id);
+      setSavedSnapshot("");
+      setHistorySaved(false);
+      setWorkflowSaveState("saved");
+      setWorkflowSaveError("");
+      setStage(restoredStage);
+      onOpened?.();
+      return;
+    }
     const savedResume = { ...savedItem.resume, template: savedItem.resume.template || "classic" };
     const savedJob = savedItem.job_description || "";
     setBuilderResume(null);
@@ -728,6 +908,8 @@ export default function ResumeTool({ api, externalView, onViewChange, onHistoryS
       required_skills: [], selected_skills: [], saved_id: savedItem.id,
     });
     setSavedHistoryId(savedItem.id);
+    workflowDraftIdRef.current = savedItem.id;
+    setWorkflowDraftId(savedItem.id);
     setSavedSnapshot(JSON.stringify(savedResume));
     setHistorySaved(true);
     setError("");
@@ -739,10 +921,14 @@ export default function ResumeTool({ api, externalView, onViewChange, onHistoryS
     if (!draft || historySaving) return;
     setHistorySaving(true);
     setHistoryError("");
+    workflowFinalizingRef.current = true;
+    workflowVersionRef.current += 1;
     try {
+      await workflowQueueRef.current.catch(() => {});
       const scoreVal = result?.after?.score ?? result?.before?.score ?? null;
       const roleLabel = targetRole || result.resume?.headline || "Saved Resume";
       const title = scoreVal != null ? `${roleLabel} · ATS ${scoreVal}%` : roleLabel;
+      const itemId = savedHistoryId || workflowDraftIdRef.current;
       const payload = {
         title: title.slice(0, 140),
         job_description: result.mode === "general" ? "" : (analyzedInputs?.jd || jd || ""),
@@ -751,23 +937,27 @@ export default function ResumeTool({ api, externalView, onViewChange, onHistoryS
         resume: draft,
         before: result.before || null,
         after: result.after || null,
+        source_text: resumeText || workflowSourceRef.current || (mode === "paste" ? pasted.trim() : ""),
       };
-      const url = savedHistoryId ? `${api}/api/resume/history/${savedHistoryId}` : `${api}/api/resume/history`;
+      const url = itemId ? `${api}/api/resume/history/${itemId}` : `${api}/api/resume/history`;
       const response = await fetch(url, {
-        method: savedHistoryId ? "PUT" : "POST",
+        method: itemId ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Could not save resume. Try again.");
       setSavedHistoryId(data.id);
+      workflowDraftIdRef.current = data.id;
+      setWorkflowDraftId(data.id);
       setSavedSnapshot(JSON.stringify(draft));
       setHistorySaved(true);
       setResult((current) => current ? { ...current, saved_id: data.id } : current);
-      onHistorySaved?.();
+      onHistorySavedRef.current?.();
     } catch (err) {
       setHistoryError(err?.message || "Could not save resume. Try again.");
     } finally {
+      workflowFinalizingRef.current = false;
       setHistorySaving(false);
     }
   };
@@ -972,6 +1162,12 @@ export default function ResumeTool({ api, externalView, onViewChange, onHistoryS
           <button type="button" className="rt-ghost" onClick={reset}><RotateCcw size={15} /> Start over</button>
         )}
       </div>
+      {hasResume && <p className={`rt-autosave-status${workflowSaveState === "error" ? " is-error" : ""}`} role={workflowSaveState === "error" ? "alert" : "status"} aria-live="polite">
+        {workflowSaveState === "saving" ? <><LoaderCircle size={14} className="spin" /> Saving progress to Recent resumes…</>
+          : workflowSaveState === "saved" ? <><CheckCircle2 size={14} /> Progress saved to Recent resumes. You can continue later.</>
+            : workflowSaveState === "error" ? <><XCircle size={14} /> {workflowSaveError || "Could not save progress."}</>
+              : <><Bookmark size={14} /> Your progress will be saved to Recent resumes.</>}
+      </p>}
 
       </div>
       <div ref={resultsRef} style={{scrollMarginTop: 96}} />

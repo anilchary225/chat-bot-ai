@@ -1400,6 +1400,69 @@ class ResumeHistoryRequest(BaseModel):
     resume: dict
     before: dict | None = None
     after: dict | None = None
+    source_text: str = Field(default="", max_length=60000)
+
+
+@app.post("/api/resume/history/drafts")
+async def save_resume_workflow(
+    workflow_json: str = Form(..., max_length=200000),
+    title: str = Form("Resume draft", max_length=140),
+    target_role: str = Form("", max_length=100),
+    job_description: str = Form("", max_length=30000),
+    source_text: str = Form("", max_length=60000),
+    draft_id: str = Form("", max_length=64),
+    file: UploadFile | None = File(None),
+    user: dict = Depends(current_user),
+):
+    """Autosave an unfinished ATS workflow so it can be resumed from history."""
+    try:
+        workflow = json.loads(workflow_json)
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Could not save this resume progress.")
+    if not isinstance(workflow, dict):
+        raise HTTPException(422, "Could not save this resume progress.")
+
+    if file is not None:
+        source_text = await read_resume_text(file, None)
+    else:
+        source_text = resume_tool.expand_ligatures(source_text.strip())
+        if source_text and len(source_text) < 50:
+            raise HTTPException(422, "Add a few more lines before saving this resume.")
+
+    timestamp = now()
+    current_result = workflow.get("result") if isinstance(workflow.get("result"), dict) else {}
+    saved_resume = current_result.get("resume") or workflow.get("builder_resume") or {}
+    if not isinstance(saved_resume, dict):
+        saved_resume = {}
+    doc = {
+        "owner_id": user["_id"],
+        "title": title.strip() or "Resume draft",
+        "target_role": target_role.strip(),
+        "score": None,
+        "resume": saved_resume,
+        "job_description": job_description,
+        "source_text": source_text,
+        "status": "in_progress",
+        "workflow": workflow,
+        "updated_at": timestamp,
+    }
+    if draft_id:
+        oid = parse_object_id(draft_id)
+        if not oid:
+            raise HTTPException(404, "Resume draft not found.")
+        result = await get_db().resume_history.update_one(
+            {"_id": oid, "owner_id": user["_id"]},
+            {"$set": doc},
+        )
+        if not result.matched_count:
+            raise HTTPException(404, "Resume draft not found.")
+        entry = await get_db().resume_history.find_one({"_id": oid, "owner_id": user["_id"]})
+    else:
+        doc["created_at"] = timestamp
+        inserted = await get_db().resume_history.insert_one(doc)
+        entry = await get_db().resume_history.find_one({"_id": inserted.inserted_id, "owner_id": user["_id"]})
+    return {"id": str(entry["_id"]), "ok": True, "source_text": source_text,
+            "created_at": entry["created_at"].isoformat(), "updated_at": entry["updated_at"].isoformat()}
 
 
 @app.get("/api/resume/history")
@@ -1413,6 +1476,9 @@ async def list_resume_history(user: dict = Depends(current_user)):
             "score": d.get("score"),
             "resume": d.get("resume"),
             "mode": "ATS" if d.get("job_description") else "Resume",
+            "status": d.get("status", "complete"),
+            "workflow": d.get("workflow") if d.get("status") == "in_progress" else None,
+            "source_text": d.get("source_text", ""),
             "job_description": d.get("job_description", ""),
             "before": d.get("before"),
             "after": d.get("after"),
@@ -1437,6 +1503,8 @@ async def save_resume_history(payload: ResumeHistoryRequest, user: dict = Depend
         "target_role": payload.target_role.strip(),
         "score": payload.score,
         "resume": payload.resume,
+        "source_text": payload.source_text,
+        "status": "complete",
         "job_description": payload.job_description,
         "before": payload.before, "after": payload.after,
         "updated_at": timestamp,
@@ -1463,8 +1531,10 @@ async def update_resume_history(item_id: str, payload: ResumeHistoryRequest, use
         {"_id": oid, "owner_id": user["_id"]},
         {"$set": {"fingerprint": fingerprint, "title": payload.title.strip(),
                   "target_role": payload.target_role.strip(), "score": payload.score,
-                  "resume": payload.resume, "job_description": payload.job_description,
-                  "before": payload.before, "after": payload.after, "updated_at": now()}},
+                  "resume": payload.resume, "source_text": payload.source_text, "status": "complete",
+                  "job_description": payload.job_description,
+                  "before": payload.before, "after": payload.after, "updated_at": now()},
+         "$unset": {"workflow": ""}},
         return_document=ReturnDocument.AFTER,
     )
     if not entry:
