@@ -13,7 +13,7 @@ from .config import settings
 from .rate_limits import hit_limit
 
 MODEL_ROUTE = re.compile(
-    r"/api/(?:chats/[^/]+/messages|resume/(?:tailor(?:-general)?|builder/(?:import|project-optimize))|"
+    r"/api/(?:chats/[^/]+/(?:messages|compare)|resume/(?:project-coach|cover-letter|tailor(?:-general)?|builder/(?:import|relevance|suggest-summary|project-optimize))|"
     r"agents/[^/]+/(?:interview|profile/generate|test)|public/agents/[^/]+/chat)/?"
 )
 DIRECT_UPLOAD_ROUTE = re.compile(
@@ -99,4 +99,21 @@ class ApiLimits:
                         status_code=429, headers={"Retry-After": str(retry)},
                     )
                     return await response(scope, receive, send)
+        if request.method == "POST" and MODEL_ROUTE.fullmatch(path) and path.startswith(("/api/chats/", "/api/resume/")):
+            from .openrouter import custom_model, PROVIDER_BASES
+            key = request.headers.get("x-api-key", "").strip()
+            provider = request.headers.get("x-provider", "openrouter").strip().lower()
+            model = request.headers.get("x-model", "").strip()
+            base = request.headers.get("x-base-url", "").rstrip("/")
+            if key:
+                if not model and provider == "openrouter":
+                    model = settings.openrouter_model
+                if (provider not in PROVIDER_BASES or (base and base != PROVIDER_BASES[provider])
+                        or not model or len(model) > 160 or len(key) > 1024):
+                    return await JSONResponse({"detail": "Check your API provider and model."}, status_code=422)(scope, receive, send)
+                marker = custom_model.set((provider, model, key))
+                try:
+                    return await self.app(scope, receive, send)
+                finally:
+                    custom_model.reset(marker)
         return await self.app(scope, receive, send)

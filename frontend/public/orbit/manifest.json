@@ -1,0 +1,499 @@
+{
+  "character": "Orbit",
+  "states": [
+    {
+      "name": "idle",
+      "frames": 6,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 1152,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Cheerful upright front stance. Subtle breathing bob, gentle closed-eye blink in frames 3 and 4. First and last nearly match.",
+      "new": false
+    },
+    {
+      "name": "running-right",
+      "frames": 8,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 1536,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Energetic side-profile jog FACING SCREEN-RIGHT. Alternating stride and pumping gloved arms, sneakers, happy smile. Preserve ring gradient identity.",
+      "new": false
+    },
+    {
+      "name": "waving",
+      "frames": 4,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 768,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Facing front. Screen-left gloved hand raises high and waves happily, bright smile, then lowers. Attached arm only, no wave marks.",
+      "new": false
+    },
+    {
+      "name": "jumping",
+      "frames": 5,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 960,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Crouch anticipation, rising, mid-air joyful leap at peak with arms up, descent, landing squash. Preserve actual vertical displacement and body scale.",
+      "new": false
+    },
+    {
+      "name": "scrolling-fast",
+      "frames": 6,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 1152,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Wind-rush: lean forward into fast scroll momentum, sneakers braced or hovering, attached gloved arms swept back, thrilled wide-eyed grin; continuous ring angled dynamically. Communicate wind only through pose, NO wind lines or effects.",
+      "new": true
+    },
+    {
+      "name": "scroll-surfing",
+      "frames": 6,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 1152,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Smooth scroll gliding: playful balanced hovering surfing stance, arms out for balance, eyes glance up then down following scroll; gentle alternating lean. No surfboard or scenery.",
+      "new": true
+    },
+    {
+      "name": "falling",
+      "frames": 4,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 768,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Mid-air falling reaction with flailing attached arms and kicking sneakers. Wide startled rounded eyes, open O-shaped mouth. Ring tilts with body, remains complete and continuous. No floor or impact mark.",
+      "new": false
+    },
+    {
+      "name": "hurt",
+      "frames": 6,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 1152,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Hard impact squash WITHOUT wall or floor drawn, squeezed chevron-shaped shut eyes, wavy grimacing mouth, then one gloved hand rubs head or ring with slight recoil. No impact symbols.",
+      "new": false
+    },
+    {
+      "name": "dragged",
+      "frames": 4,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 768,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Dangling legs, defensive raised attached gloved hands, wide white-rimmed rounded startled eyes, surprised open mouth. No cursor rope or external props.",
+      "new": false
+    },
+    {
+      "name": "sleeping",
+      "frames": 6,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 1152,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Cozy slumped sitting posture, peaceful closed upward-curved eyes, tiny round breathing mouth, slow drowsy breathing bob. No Z letters or symbols.",
+      "new": false
+    },
+    {
+      "name": "waking-up",
+      "frames": 5,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 960,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Drowsy half-open eyes blinking, big arm stretch upward, then startled alert wide-eyed bounce back onto feet. Express surprise via face and body only; NO exclamation mark.",
+      "new": false
+    },
+    {
+      "name": "dizzy",
+      "frames": 6,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 1152,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Spiral-shaped eyes drawn ON the face, squiggly wobbly mouth, swaying off-balance body and gently tilting continuous ring. No detached floating spirals or symbols.",
+      "new": false
+    },
+    {
+      "name": "laughing",
+      "frames": 4,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 768,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Happy upturned chevron squinting eyes drawn on face, big joyful open laugh, playful knee bounce. No external laughter text or effects.",
+      "new": false
+    },
+    {
+      "name": "curious",
+      "frames": 6,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 1152,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "One raised eyebrow, slight head/body tilt, one attached gloved hand on chin, small curious smirk, thoughtful gentle motion. No floating question mark.",
+      "new": false
+    },
+    {
+      "name": "excited",
+      "frames": 5,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 960,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Star-struck excitement: bright star-shaped eyes ON the face, both attached gloved fists raised cheering, energetic hop with airborne peak and landing. No floating stars or sparkles.",
+      "new": true
+    },
+    {
+      "name": "shy",
+      "frames": 5,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 960,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Bashful extra rosy cheeks, sideways glance, attached gloved fingertips tapping together near belly, gentle sway. Feet remain planted. Five distinct coherent poses; NO symbols.",
+      "new": true
+    },
+    {
+      "name": "heart-eyes",
+      "frames": 4,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 768,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Love: vivid glossy heart-shaped eyes integrated ON the face, dreamy melting smile, hands clasped happily near chest, gentle sway. Eye highlights only, NO external glow halo or floating hearts.",
+      "new": true
+    },
+    {
+      "name": "cool",
+      "frames": 4,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 768,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Relaxed confident smug grin, slight lean back, one attached gloved thumbs-up then relaxed crossed arms, planted feet. No sunglasses or new props.",
+      "new": true
+    },
+    {
+      "name": "confused",
+      "frames": 5,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 960,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Puzzled: asymmetrically furrowed brow, one squinting eye, tilted head/body, one attached gloved hand scratching top of planet, subtle puzzled motion. Feet planted; NO question marks.",
+      "new": true
+    },
+    {
+      "name": "grumpy",
+      "frames": 4,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 768,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Grumpy pout: furrowed brows, puffed peach cheeks, crossed attached gloved arms, tiny sneaker foot tap, annoyed expression. No effects or symbols.",
+      "new": true
+    },
+    {
+      "name": "focused",
+      "frames": 6,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 1152,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Focused thinking: attentive slightly narrowed eyes, small concentrated closed mouth, gloved fingertips pressed together in front of belly, subtle forward lean and thoughtful slow blink. No props or floating symbols.",
+      "new": true
+    },
+    {
+      "name": "sad",
+      "frames": 6,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 1152,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Sad disappointed: drooping eyebrows, downcast eyes, small frown, shoulders and attached arms slump, slow crestfallen body bob. NO tears or loose droplets.",
+      "new": true
+    },
+    {
+      "name": "relieved",
+      "frames": 6,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 1152,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Relieved: start with tense eyes, then close eyes softly and relax into a warm small smile, gloved hand resting on chest, subtle gentle exhale body settle. NO breath cloud or effects.",
+      "new": true
+    },
+    {
+      "name": "proud",
+      "frames": 6,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 1152,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Proud satisfied: upright poised stance, hands on hips, warm confident closed smile, chin/face slightly raised, tiny pleased nod and blink. No crown badge or new props.",
+      "new": true
+    },
+    {
+      "name": "sitting",
+      "frames": 6,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 1152,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Calm awake sitting: lower into a seated pose with sneakers forward, attached gloved hands resting on knees, cheerful relaxed eyes and small smile; subtle seated bob. Feet and body form seated silhouette, no chair or ground plane.",
+      "new": true
+    },
+    {
+      "name": "fall-down",
+      "frames": 6,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 1152,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Full fall-down sequence: upright loss of balance, stumbling and tipping, rotating onto side, gentle squash on floor, finishing completely horizontal resting on side. Keep whole ring and limbs visible. Floor is implicit baseline ONLY, no drawn floor, shadow, dust, stars or impact marks.",
+      "new": true
+    },
+    {
+      "name": "lying-down",
+      "frames": 6,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 1152,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Lying completely on side on implicit floor baseline, orange sphere and continuous orbit ring horizontal reclining silhouette, legs extended sideways, one attached gloved hand tucked under side of face, relaxed sleepy half-open eyes and soft smile, subtle resting breathing. No pillow bed floor plane or shadows.",
+      "new": true
+    },
+    {
+      "name": "getting-up",
+      "frames": 6,
+      "frame_width": 192,
+      "frame_height": 208,
+      "strip_width": 1152,
+      "strip_height": 208,
+      "durations_ms": [
+        160,
+        160,
+        160,
+        160,
+        160,
+        320
+      ],
+      "action": "Recovery from floor: start lying on side, prop body up with gloved hands, roll to sitting, tuck sneakers under body, push into crouch, finish standing upright with cheerful alert smile. Preserve all limbs and continuous ring. Floor implicit only no floor plane shadows dust or effects.",
+      "new": true
+    }
+  ],
+  "total_states": 28,
+  "total_frames": 151,
+  "frame_size": [
+    192,
+    208
+  ],
+  "chroma_key": "#FF00FF"
+}

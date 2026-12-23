@@ -25,7 +25,9 @@ export default function ResumePdfPreview({ file, pending, error, onRetry }) {
       for (let number = 1; number <= pdf.numPages && !disposed; number++) {
         const page = await pdf.getPage(number);
         if (disposed) return;
-        const viewport = page.getViewport({ scale: 2.5 });
+        const width = pages.current?.clientWidth || 700;
+        const scale = width * (window.devicePixelRatio || 1) / page.getViewport({ scale: 1 }).width;
+        const viewport = page.getViewport({ scale: Math.max(1.5, Math.min(scale, 2.5)) });
         const canvas = document.createElement("canvas");
         canvas.width = Math.ceil(viewport.width);
         canvas.height = Math.ceil(viewport.height);

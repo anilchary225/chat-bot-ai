@@ -1,18 +1,59 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ArrowLeft,
   ArrowRight,
+  Bot,
+  FileText,
+  Instagram,
   LoaderCircle,
   Mail,
-  ShieldCheck,
+  MessageSquare,
   User,
-} from "./DrawingIcons";
+} from "lucide-react";
 import Orb from "./Orb";
 import ZenoxiWordmark from "./ZenoxiWordmark";
-import Aurora from "./Aurora";
+import ThemeToggle from "./ThemeToggle";
+import MaskedLinesReveal from "./MaskedLinesReveal";
+import LuminousType from "./LuminousType";
 import GoogleButton, { googleEnabled } from "./GoogleButton";
 import { setToken } from "../auth";
+import "./NewLanding.css";
+
+const AUTH_PILLARS = [
+  {
+    id: "chat",
+    Icon: MessageSquare,
+    label: "AI Chat",
+    badge: "Web + Docs",
+    headline: "Ask, search the web, and analyze files in one thread.",
+    preview: "Summarizing Q4-launch-brief.pdf with 4 cited web sources…",
+  },
+  {
+    id: "chatbot",
+    Icon: Bot,
+    label: "Website AI Chatbot",
+    badge: "1-Line Embed",
+    headline: "Answer visitors 24/7 from your pages and uploaded docs.",
+    preview: "42 pages indexed · Lead captured → Email & WhatsApp preview ready",
+  },
+  {
+    id: "resume",
+    Icon: FileText,
+    label: "Resume Studio",
+    badge: "A4 PDF",
+    headline: "Check ATS job match, tailor bullets, and export clean PDFs.",
+    preview: "ATS Match 92% · Exported 1-page A4 PDF",
+  },
+  {
+    id: "messaging",
+    Icon: Instagram,
+    label: "/web Continuity",
+    badge: "DM → Web",
+    headline: "Start on Instagram DMs and send /web to pick up right here.",
+    preview: "Synced thread from @zenoxi.ai DM into full workspace",
+  },
+];
 
 const spring = { type: "spring", stiffness: 300, damping: 28 };
 
@@ -81,6 +122,7 @@ function CodeInput({ value, onChange, onComplete, disabled, error }) {
 }
 
 export default function AuthScreen({ api, onSignedIn }) {
+  const reduce = useReducedMotion();
   const [mode, setMode] = useState("signin");
   const [step, setStep] = useState("email");
   const [email, setEmail] = useState("");
@@ -91,8 +133,19 @@ export default function AuthScreen({ api, onSignedIn }) {
   const [shake, setShake] = useState(0);
   const [cooldown, setCooldown] = useState(0);
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const [activePillar, setActivePillar] = useState(0);
+  const [isTyping, setIsTyping] = useState(false);
+  const [mobileView, setMobileView] = useState("intro"); // "intro" | "form"
   const termsAcceptedRef = useRef(false);
   const termsId = useId();
+
+  useEffect(() => {
+    if (reduce) return undefined;
+    const id = window.setInterval(() => {
+      setActivePillar((prev) => (prev + 1) % AUTH_PILLARS.length);
+    }, 4200);
+    return () => window.clearInterval(id);
+  }, [reduce]);
 
   useEffect(() => {
     if (cooldown <= 0) return undefined;
@@ -191,34 +244,156 @@ export default function AuthScreen({ api, onSignedIn }) {
     }
   };
 
+  const currentPillar = AUTH_PILLARS[activePillar] || AUTH_PILLARS[0];
+  const CurrentPillarIcon = currentPillar.Icon;
+
+  const openMobileForm = (nextMode) => {
+    setMode(nextMode);
+    setStep("email");
+    updateTerms(false);
+    setError("");
+    setMobileView("form");
+  };
+
   return (
-    <div className="auth-shell">
-      <Aurora />
+    <div className="auth-shell zen-auth-shell" data-mobile-view={mobileView}>
+      <header className="new-top-nav">
+        <a href="/" className="new-nav-brand footer-logo" aria-label="Zenoxi home">
+          <ZenoxiWordmark />
+        </a>
+        <div className="new-nav-actions">
+          <ThemeToggle className="new-theme-toggle" />
+          <a href="/" className="new-nav-cta">
+            <ArrowLeft size={15} aria-hidden="true" /> Home
+          </a>
+        </div>
+      </header>
+
       <div className="auth-grid">
         <motion.section
           className="auth-hero"
-          initial={{ opacity: 0, x: -20 }}
+          initial={reduce ? false : { opacity: 0, x: -20 }}
           animate={{ opacity: 1, x: 0 }}
           transition={{ duration: 0.6 }}
         >
-          <Orb size={120} track state={busy ? "thinking" : "idle"} />
-          <h1>Meet <ZenoxiWordmark className="auth-wordmark" /></h1>
-          <p>One workspace for AI chat, resume tailoring, and helpful agents for your website.</p>
-          <ul>
-            {["AI chat on Zenoxi and Instagram, with /web to continue the same conversation here", "Resume ATS match and tailoring, with or without a job description", "Website agents that answer your visitors"].map((item, i) => (
-              <motion.li key={item} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.3 + i * 0.1 }}>
-                <ShieldCheck size={15} /> {item}
-              </motion.li>
-            ))}
-          </ul>
+          <div className="auth-orb-stage">
+            <Orb
+              size={84}
+              track
+              state={busy || isTyping ? "thinking" : "idle"}
+            />
+          </div>
+
+          <MaskedLinesReveal
+            as="span"
+            className="new-hero-eyebrow"
+            delay={0.04}
+            lines={["ZENOXI WORKSPACE"]}
+          />
+
+          <LuminousType
+            as="h1"
+            delay={0.08}
+            stagger={0.09}
+            className="auth-luminous-title"
+            lines={["Sign in to think,", "build, and ship."]}
+          />
+          <p>One workspace for AI chat, resume tailoring, and AI chatbots for your website.</p>
+
+          {/* Interactive Pillar Switcher */}
+          <div className="auth-pillars" role="tablist" aria-label="Zenoxi workspace highlights">
+            {AUTH_PILLARS.map((pillar, idx) => {
+              const Icon = pillar.Icon;
+              const isSelected = idx === activePillar;
+              return (
+                <button
+                  key={pillar.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  className={`auth-pillar-pill${isSelected ? " is-active" : ""}`}
+                  onClick={() => setActivePillar(idx)}
+                  onMouseEnter={() => setActivePillar(idx)}
+                >
+                  <Icon size={13} aria-hidden="true" />
+                  <span>{pillar.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Live Animated Preview Card */}
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={currentPillar.id}
+              className="auth-live-card"
+              initial={reduce ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduce ? undefined : { opacity: 0, y: -8 }}
+              transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <div className="auth-live-head">
+                <span className="auth-live-title">
+                  <CurrentPillarIcon size={14} aria-hidden="true" />
+                  <strong>{currentPillar.label}</strong>
+                </span>
+                <span className="auth-live-badge">{currentPillar.badge}</span>
+              </div>
+              <p className="auth-live-copy">{currentPillar.headline}</p>
+              <div className="auth-live-stream">
+                <span className="auth-live-dot" aria-hidden="true" />
+                <span>{currentPillar.preview}</span>
+              </div>
+            </motion.div>
+          </AnimatePresence>
+
+          {/* Mobile-only entry actions -> opens focused login box view */}
+          <div className="auth-mobile-actions">
+            <button
+              type="button"
+              className="auth-mobile-primary"
+              onClick={() => openMobileForm("signin")}
+            >
+              <span>Sign in</span>
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="auth-mobile-secondary"
+              onClick={() => openMobileForm("signup")}
+            >
+              Sign up
+            </button>
+          </div>
         </motion.section>
 
         <motion.section
           className="auth-card"
-          initial={{ opacity: 0, y: 24, scale: 0.97 }}
+          initial={reduce ? false : { opacity: 0, y: 24, scale: 0.97 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ ...spring, delay: 0.1 }}
         >
+          {step === "email" && (
+            <button
+              type="button"
+              className="auth-back auth-mobile-back"
+              onClick={() => setMobileView("intro")}
+            >
+              <ArrowLeft size={15} aria-hidden="true" /> Back
+            </button>
+          )}
+          {/* Step Progress Bar */}
+          <div className="auth-step-bar" aria-hidden="true">
+            <span className={step === "email" ? "is-current" : "is-done"}>01 Email</span>
+            <span className="auth-step-track">
+              <motion.span
+                className="auth-step-fill"
+                animate={{ width: step === "code" ? "100%" : "50%" }}
+                transition={{ type: "spring", stiffness: 260, damping: 26 }}
+              />
+            </span>
+            <span className={step === "code" ? "is-current" : ""}>02 Verify</span>
+          </div>
           {/* Keyed swap with an enter animation only: a "wait" exit can stall while the
               outgoing form re-renders (busy/cooldown state), leaving the card blank. */}
           {step === "email" ? (
@@ -277,13 +452,13 @@ export default function AuthScreen({ api, onSignedIn }) {
                       exit={{ opacity: 0, height: 0 }}
                     >
                       <span>Name</span>
-                      <div><User size={16} /><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoComplete="name" maxLength={60} required /></div>
+                      <div><User size={16} /><input value={name} onFocus={() => setIsTyping(true)} onBlur={() => setIsTyping(false)} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoComplete="name" maxLength={60} required /></div>
                     </motion.label>
                   )}
                 </AnimatePresence>
                 <label className="auth-field">
                   <span>Email</span>
-                  <div><Mail size={16} /><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" required /></div>
+                  <div><Mail size={16} /><input type="email" value={email} onFocus={() => setIsTyping(true)} onBlur={() => setIsTyping(false)} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" required /></div>
                 </label>
 
                 <AnimatePresence>

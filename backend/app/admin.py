@@ -18,7 +18,7 @@ import re
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .agents import AdminStatus, admin_user, aware, is_admin, now, oid
 from .aws_free_tier import free_tier_status
@@ -337,3 +337,192 @@ async def run_jobs(user: dict = Depends(admin_user)):
     from .agent_extras import run_due_jobs  # local import: agent_extras imports agents
     result = await run_due_jobs(source="admin")
     return {"ok": True, "result": result}
+
+
+# ---------- Extended Admin Console Endpoints ----------
+
+@admin_router.get("/tickets")
+async def admin_tickets(status: str = "", kind: str = "", user: dict = Depends(admin_user)):
+    q: dict = {}
+    if status in ("open", "resolved"):
+        q["status"] = status
+    if kind in ("Feedback", "Support"):
+        q["kind"] = kind
+    cursor = get_db().tickets.find(q).sort("created_at", -1).limit(200)
+    return [
+        {
+            "id": str(d["_id"]),
+            "kind": d.get("kind", "Feedback"),
+            "category": d.get("category", "General"),
+            "module": d.get("module", "General"),
+            "user": d.get("user_email", ""),
+            "rating": d.get("rating"),
+            "message": d.get("message", ""),
+            "status": d.get("status", "open"),
+            "created_at": iso(d.get("created_at")),
+        }
+        async for d in cursor
+    ]
+
+
+class TicketStatusPayload(BaseModel):
+    status: str = Field(pattern="^(open|resolved)$")
+
+
+@admin_router.patch("/tickets/{ticket_id}")
+async def update_ticket_status(ticket_id: str, payload: TicketStatusPayload, user: dict = Depends(admin_user)):
+    await get_db().tickets.update_one({"_id": oid(ticket_id)}, {"$set": {"status": payload.status}})
+    return {"ok": True, "status": payload.status}
+
+
+@admin_router.get("/resumes")
+async def admin_resumes(user: dict = Depends(admin_user)):
+    db = get_db()
+    cursor = db.resume_history.find().sort("created_at", -1).limit(50)
+    runs = [
+        {
+            "id": str(d["_id"]),
+            "user": str(d.get("owner_id", "")),
+            "mode": "Saved Draft",
+            "profile": (d.get("resume") or {}).get("candidate_type", "fresher"),
+            "role": d.get("target_role") or "—",
+            "after": d.get("score") or 0,
+            "exported": "PDF",
+            "when": iso(d.get("created_at")),
+        }
+        async for d in cursor
+    ]
+    total_generated = await db.site_events.count_documents({"metric": "resumes_generated"})
+    return {"total_generated": total_generated, "runs": runs}
+
+
+@admin_router.get("/messaging")
+async def admin_messaging(user: dict = Depends(admin_user)):
+    db = get_db()
+    active_links = await db.channel_links.count_documents({})
+    cursor = db.channel_links.find().sort("created_at", -1).limit(30)
+    handoffs = [
+        {
+            "id": str(d["_id"]),
+            "channel": d.get("channel", "web"),
+            "handle": d.get("external_id", "—"),
+            "chat": str(d.get("chat_id", "")),
+            "linked": True,
+            "when": iso(d.get("created_at")),
+        }
+        async for d in cursor
+    ]
+    return {"active_links": active_links, "handoffs": handoffs}
+
+
+@admin_router.get("/flags")
+async def get_admin_flags(user: dict = Depends(admin_user)):
+    doc = await get_db().admin_settings.find_one({"_id": "flags"}) or {}
+    return {"flags": doc.get("flags") or [], "banner": doc.get("banner") or ""}
+
+
+class AdminFlagsPayload(BaseModel):
+    flags: list[dict] | None = None
+    banner: str | None = None
+
+
+@admin_router.put("/flags")
+async def put_admin_flags(payload: AdminFlagsPayload, user: dict = Depends(admin_user)):
+    updates: dict = {"updated_at": now()}
+    if payload.flags is not None:
+        updates["flags"] = payload.flags
+    if payload.banner is not None:
+        updates["banner"] = payload.banner[:400]
+    await get_db().admin_settings.update_one({"_id": "flags"}, {"$set": updates}, upsert=True)
+    return {"ok": True}
+
+
+@admin_router.get("/quotas")
+async def get_admin_quotas(user: dict = Depends(admin_user)):
+    doc = await get_db().admin_settings.find_one({"_id": "quotas"}) or {}
+    return {"limits": doc.get("limits") or {}, "overrides": doc.get("overrides") or []}
+
+
+class AdminQuotasPayload(BaseModel):
+    limits: dict | None = None
+    overrides: list[dict] | None = None
+
+
+@admin_router.put("/quotas")
+async def put_admin_quotas(payload: AdminQuotasPayload, user: dict = Depends(admin_user)):
+    updates: dict = {"updated_at": now()}
+    if payload.limits is not None:
+        updates["limits"] = payload.limits
+    if payload.overrides is not None:
+        updates["overrides"] = payload.overrides
+    await get_db().admin_settings.update_one({"_id": "quotas"}, {"$set": updates}, upsert=True)
+    return {"ok": True}
+
+
+@admin_router.get("/models")
+async def get_admin_models(user: dict = Depends(admin_user)):
+    doc = await get_db().admin_settings.find_one({"_id": "models"}) or {}
+    return {"models": doc.get("models") or []}
+
+
+class AdminModelsPayload(BaseModel):
+    models: list[dict]
+
+
+@admin_router.put("/models")
+async def put_admin_models(payload: AdminModelsPayload, user: dict = Depends(admin_user)):
+    await get_db().admin_settings.update_one({"_id": "models"}, {"$set": {"models": payload.models, "updated_at": now()}}, upsert=True)
+    return {"ok": True}
+
+
+@admin_router.get("/moderation")
+async def get_admin_moderation(user: dict = Depends(admin_user)):
+    doc = await get_db().admin_settings.find_one({"_id": "moderation"}) or {}
+    return {"flagged": doc.get("flagged") or [], "blocked_domains": doc.get("blocked_domains") or []}
+
+
+@admin_router.put("/moderation")
+async def put_admin_moderation(payload: dict, user: dict = Depends(admin_user)):
+    await get_db().admin_settings.update_one({"_id": "moderation"}, {"$set": {**payload, "updated_at": now()}}, upsert=True)
+    return {"ok": True}
+
+
+@admin_router.get("/compliance")
+async def get_admin_compliance(user: dict = Depends(admin_user)):
+    cursor = get_db().compliance_requests.find().sort("created_at", -1).limit(50)
+    return [
+        {
+            "id": str(d["_id"]),
+            "type": d.get("type", "Data Export"),
+            "email": d.get("email", ""),
+            "status": d.get("status", "pending"),
+            "when": iso(d.get("created_at")),
+        }
+        async for d in cursor
+    ]
+
+
+class CompliancePatchPayload(BaseModel):
+    status: str = Field(pattern="^(pending|completed)$")
+
+
+@admin_router.patch("/compliance/{req_id}")
+async def patch_admin_compliance(req_id: str, payload: CompliancePatchPayload, user: dict = Depends(admin_user)):
+    await get_db().compliance_requests.update_one({"_id": oid(req_id)}, {"$set": {"status": payload.status, "updated_at": now()}})
+    return {"ok": True, "status": payload.status}
+
+
+@admin_router.get("/audit")
+async def get_admin_audit(user: dict = Depends(admin_user)):
+    cursor = get_db().audit_logs.find().sort("created_at", -1).limit(100)
+    return [
+        {
+            "id": str(d["_id"]),
+            "when": iso(d.get("created_at")),
+            "actor": d.get("actor", "system"),
+            "action": d.get("action", ""),
+            "target": d.get("target", ""),
+            "severity": d.get("severity", "info"),
+        }
+        async for d in cursor
+    ]

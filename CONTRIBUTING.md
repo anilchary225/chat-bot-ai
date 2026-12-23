@@ -16,14 +16,17 @@ Follow [Development](docs/DEVELOPMENT.md) to run the backend and frontend locall
    - what changed and why
    - how you tested it (see the manual test plan in [Development](docs/DEVELOPMENT.md#manual-test-plan))
    - screenshots for UI changes (light and dark, desktop and mobile)
-5. Merging to `main` deploys to production automatically (Render and Vercel), so only merge tested changes.
+5. Pushing or merging to `main` triggers the Vercel production deployment. Render is a separately managed backup;
+   verify its deploy policy before changing it. Keep EC2 and Render configuration available for rollback.
 
 ## Pull request checklist
 
 - [ ] `npm run build` passes in `frontend/`
+- [ ] Relevant backend tests pass (`python -m unittest discover -s tests` in `backend/`)
 - [ ] The backend imports cleanly: `MONGODB_URI=x python -c "import app.main"` in `backend/`
 - [ ] New settings are added to `config.py`, both `.env.example` files, `render.yaml` and `docs/CONFIGURATION.md`
 - [ ] New or changed endpoints are documented in `docs/API.md`
+- [ ] Guided resume, Project Coach, target-role, evidence and SEO copy changes are reflected in the user guide and changelog
 - [ ] Chat endpoints use `Depends(current_user)` and `load_chat`
 - [ ] No secrets, tokens or personal data in code, logs or screenshots
 - [ ] User-visible changes are noted in `CHANGELOG.md` under **Unreleased**

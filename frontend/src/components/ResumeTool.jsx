@@ -1,6 +1,11 @@
+import DraftReview, { Questions } from "./DraftReview";
+import { preferredTemplate, resumeTemplates } from "./resumeTemplates";
 import RequiredSkillProjection from "./RequiredSkillProjection";
-import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "framer-motion";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useKept } from "../useKept";
+import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useTransform } from "framer-motion";
+import { Bookmark, BookmarkCheck, ChevronDown, ExternalLink } from "lucide-react";
 import {
   ArrowRight,
   Check,
@@ -23,8 +28,6 @@ import ResumeBuilder, { resumeProfileOrder } from "./ResumeBuilder";
 import ResumePdfPreview from "./ResumePdfPreview";
 
 const RESUME_ACCEPT = ".pdf,.docx,.txt,.md";
-const STEPS = ["Reading your resume", "Matching job keywords", "Checking source details", "Building the resume preview"];
-
 function ScoreRing({ value, label, size = 132, delay = 0 }) {
   const mv = useMotionValue(0);
   const rounded = useTransform(mv, (v) => Math.round(v));
@@ -80,25 +83,33 @@ function KeywordList({ title, items, kind }) {
 }
 
 function Checks({ checks }) {
+  if (!checks?.length) return null;
+  const passed = checks.filter((item) => item.ok).length;
   return (
+    <div className="rt-format-checks">
+    <div className="rt-format-summary" aria-live="polite">
+      <strong>Format checks</strong><span>{passed} of {checks.length} passed</span>
+      <div className="rt-format-progress" role="progressbar" aria-label="Format checks passed"
+        aria-valuemin="0" aria-valuemax={checks.length} aria-valuenow={passed}>
+        <span style={{ width: `${(passed / checks.length) * 100}%` }} />
+      </div>
+    </div>
     <ul className="ats-checks">
-      {checks.map((check, i) => (
-        <motion.li
+      {checks.map((check) => (
+        <li
           key={check.id}
           className={check.ok ? "ok" : "bad"}
-          initial={{ opacity: 0, x: -10 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ delay: 0.5 + i * 0.06 }}
         >
           {check.ok ? <Check size={15} /> : <X size={15} />}
           <span>
             <strong>{check.label}</strong>
-            {check.detail && <em> · {check.detail}</em>}
-            {!check.ok && <small>{check.tip}</small>}
+            <em className="rt-check-status">{check.ok ? "Passed" : "Needs attention"}</em>
+            {!check.ok && <small>{check.detail && <>{check.detail}. </>}{check.tip}</small>}
           </span>
-        </motion.li>
+        </li>
       ))}
     </ul>
+    </div>
   );
 }
 
@@ -137,10 +148,7 @@ function SkillReview({ choices, selected, onToggle, busy, draftReady }) {
   if (!choices.length) return null;
   return (
     <section className="rt-evidence">
-      <h3>{draftReady ? "Job skills in your draft" : "Add missing skills only if true"}</h3>
-      <p>{draftReady
-        ? "Turn a skill on only if you’ve used it. These switches edit the Skills section. Mentions in your work and projects still count toward the match."
-        : "Turn on a missing skill only if you’ve used it. Confirmed skills will appear in your tailored draft."}</p>
+      {draftReady && <p>These switches edit Skills. Your project and work examples stay in the resume.</p>}
       <ul aria-busy={busy}>
         {choices.map(({ skill, supported, listed, work_only }) => {
           const enabled = selected.includes(skill);
@@ -152,9 +160,10 @@ function SkillReview({ choices, selected, onToggle, busy, draftReady }) {
                   : "Add what you tested to a relevant work or project entry if you’ve done this."}</span>
               ) : <>
               <span>{skill} · {supported ? "Supported by your resume" : listed ? "Listed in your original skills" : enabled ? "Confirmed for this draft" : "Add only if true"}</span>
-              <button className="rb-skill-toggle" type="button" disabled={busy}
-                aria-pressed={enabled} aria-label={`Include ${skill} in Skills`} onClick={() => onToggle(skill)}>
-                {enabled ? "Included" : supported || listed ? "Include" : "I’ve used this skill"}
+              <button className={`rb-skill-toggle${enabled ? " is-on" : ""}`} type="button" disabled={busy}
+                role="switch" aria-checked={enabled} aria-label={`Mark ${skill} as used and include it in Skills`} onClick={() => onToggle(skill)}>
+                <span className="rb-switch-track" aria-hidden="true"><span /></span>
+                <span className="rb-switch-copy"><strong>{skill}</strong><small>{enabled ? "Confirmed used · included" : "Not confirmed · excluded"}</small></span>
               </button>
               </>}
             </li>
@@ -163,6 +172,161 @@ function SkillReview({ choices, selected, onToggle, busy, draftReady }) {
       </ul>
     </section>
   );
+}
+
+const STEPS = [["parse", "Reading your resume"], ["match", "Matching the job description"], ["summary", "Professional summary"],
+  ["skills", "Skills"], ["experience", "Experience"], ["projects", "Projects"], ["check", "Checking facts"], ["pdf", "Building the draft"]];
+const STEP_COPY = {
+  parse: "Extracting the resume sections and source details.",
+  match: "Comparing documented experience with the job description.",
+  summary: "Writing a role-focused summary from your evidence.",
+  skills: "Grouping confirmed skills under the right headings.",
+  experience: "Editing work bullets while keeping their source order.",
+  projects: "Refining project bullets from the project evidence.",
+  check: "Checking the draft against the source resume.",
+  pdf: "Preparing the selected A4 resume layout.",
+};
+
+const BULLET_OUTCOME = /\b(?:improv\w*|reduc\w*|increas\w*|sav\w*|achiev\w*|deliver\w*|result\w*|support\w*|enabl\w*|allow\w*|accurac\w*|performance|response time|users?|customers?|requests?|records?|transactions?|conversion|revenue|cost|time)\b/i;
+const HAS_MEASURE = /\b\d[\d,.]*(?:\s*%|\s*x\b|\s*(?:users?|requests?|records?|hours?|minutes?|transactions?))?/i;
+
+function resumeEntryRows(resume, text) {
+  if (resume) {
+    return [
+      ...(resume.experience || []).map((row) => ({ section: "experience", entry: row.title, company: row.company,
+        label: [row.title, row.company].filter(Boolean).join(" at "), bullets: row.bullets || [] })),
+      ...(resume.projects || []).map((row) => ({ section: "projects", entry: row.name, company: "",
+        label: row.name, bullets: row.bullets || [] })),
+    ];
+  }
+  const rows = [];
+  let section = "";
+  let current = null;
+  for (const raw of (text || "").split(/\r?\n/)) {
+    const line = raw.trim();
+    const heading = line.replace(/^#+\s*/, "").replace(/:$/, "").trim().toLowerCase();
+    if (/^(?:experience|work experience|professional experience|employment|employment history)$/.test(heading)) { section = "experience"; current = null; continue; }
+    if (/^(?:projects|project experience|portfolio projects)$/.test(heading)) { section = "projects"; current = null; continue; }
+    if (/^(?:education|skills|technical skills|summary|professional summary|certifications|certificates|activities)$/.test(heading)) { section = ""; current = null; continue; }
+    if (!section || !line) continue;
+    const bullet = line.match(/^(?:[-•*▪●◦]|\d+[.)])\s+(.*)$/);
+    if (bullet) {
+      if (current) current.bullets.push(bullet[1].trim());
+      continue;
+    }
+    if (section === "experience" && current && /^(?:[A-Z][a-z]{2,8}\s+)?\d{4}\b|^(?:remote|hyderabad|bengaluru|chennai|india|usa)\b/i.test(line)) continue;
+    if (section === "experience" && current && !current.company) { current.company = line; current.label = `${current.entry} at ${line}`; }
+    else {
+      const parts = line.split(/\s*[|·]\s*/);
+      const company = section === "experience" ? (parts[1] || "").trim() : "";
+      current = { section, entry: parts[0].trim(), company, label: company ? `${parts[0].trim()} at ${company}` : parts[0].trim(), bullets: [] };
+      rows.push(current);
+    }
+  }
+  return rows;
+}
+
+function buildTailoringQuestions({ resume, text, analysis }) {
+  const entries = resumeEntryRows(resume, text).filter((row) => row.entry && row.bullets.length);
+  const questions = [];
+  for (const row of entries) {
+    const bulletIndex = row.bullets.findIndex((bullet) => !HAS_MEASURE.test(bullet) && !BULLET_OUTCOME.test(bullet));
+    if (bulletIndex < 0) continue;
+    questions.push({ id: `${row.section}:${row.entry}:${bulletIndex}`, kind: "outcome", section: row.section,
+      entry: row.entry, company: row.company, bullet_index: bulletIndex, label: row.label,
+      prompt: `For ${row.label}, what changed after this work? Add a result or scale only if you recorded it.`,
+      reason: "We won’t invent numbers or outcomes." });
+    if (questions.filter((item) => item.kind === "outcome").length >= 2) break;
+  }
+  const target = entries[0];
+  const missing = (analysis?.evidence || []).find((item) => item.status === "not_yet" && item.priority === "required")
+    || (analysis?.evidence || []).find((item) => item.status === "not_yet");
+  if (missing && target) {
+    const skill = missing.skill.split(/\s+or\s+/i)[0].trim();
+    questions.push({ id: `skill:${skill}:${target.section}:${target.entry}`, kind: "skill", section: target.section,
+      entry: target.entry, company: target.company, bullet_index: null, skill, label: target.label,
+      prompt: `Have you used ${skill} in ${target.label}? If yes, describe what you personally did with it.`,
+      reason: "Only a skill you confirm will be added to this entry and the Skills section." });
+  }
+  return questions.slice(0, 3);
+}
+
+function TailoringQuestion({ question, answer, index, total, onAnswer, onContinue, onSkip, onSkipAll }) {
+  const prefersReduced = useReducedMotion();
+  return <motion.section className="rt-question-card" aria-labelledby="rt-question-title"
+    initial={prefersReduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+    exit={prefersReduced ? undefined : { opacity: 0, y: -8 }}
+    transition={{ duration: prefersReduced ? 0 : .18 }}>
+    <div className="rt-question-kicker">One quick check · {index + 1} of {total}</div>
+    <h2 id="rt-question-title">{question.prompt}</h2>
+    <p>{question.reason}</p>
+    <label htmlFor="rt-question-answer">Your answer</label>
+    <textarea id="rt-question-answer" maxLength={500} rows={3} value={answer}
+      onChange={(event) => onAnswer(event.target.value)} placeholder="Only include details you can confirm." />
+    <div className="rt-question-actions">
+      <button type="button" className="rt-primary" onClick={onContinue}>Continue</button>
+      <button type="button" className="rt-ghost" onClick={onSkip}>Skip</button>
+      <button type="button" className="rt-ghost rt-skip-all" onClick={onSkipAll}>Skip all</button>
+    </div>
+  </motion.section>;
+}
+
+function StepList({ steps, onRetry }) {
+  const prefersReduced = useReducedMotion();
+  const completed = STEPS.filter(([key]) => steps[key] === "done").length;
+  const failed = STEPS.find(([key]) => steps[key] === "failed");
+  const running = STEPS.find(([key]) => steps[key] === "running");
+  const currentLabel = failed ? `Couldn’t finish ${failed[1].toLowerCase()}`
+    : running?.[1] || (completed === STEPS.length ? "Draft ready" : "Preparing your draft");
+  const percentage = Math.round((completed / STEPS.length) * 100);
+  return <motion.section className="rt-progress-card" aria-label="Resume draft progress"
+    initial={prefersReduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+    transition={{ duration: prefersReduced ? 0 : .2 }}>
+    <div className="rt-pipeline-head">
+      <div><strong>{currentLabel}</strong><span>Preparing your draft · progress is based on completed steps.</span></div>
+      <span className="rt-pipeline-count">{completed} of {STEPS.length} steps</span>
+    </div>
+    <div className="rt-progress-overview">
+      <div className="rt-progress-ring" role="progressbar" aria-label="Draft progress" aria-valuemin="0"
+        aria-valuemax="100" aria-valuenow={percentage} style={{ "--progress": `${percentage * 3.6}deg` }}>
+        <span>{percentage}%</span>
+      </div>
+      <div className="rt-progress-track" aria-hidden="true"><span style={{ width: `${percentage}%` }} /></div>
+    </div>
+    <ol className="rt-pipeline" aria-live="polite" aria-atomic="false">
+      {STEPS.map(([key, label], index) => {
+        const state = steps[key] || "pending";
+        return <li key={key} className={`rt-pipe-row is-${state}`} aria-current={state === "running" ? "step" : undefined}>
+          <span className="rt-pipe-marker" aria-hidden="true">
+            {state === "done" ? <CheckCircle2 size={19} /> : state === "failed" ? <XCircle size={19} /> :
+              state === "running" ? <LoaderCircle className="spin" size={19} /> : <span>{index + 1}</span>}
+          </span>
+          {index < STEPS.length - 1 && <span className="rt-pipe-connector" aria-hidden="true" />}
+          <span className="rt-pipe-copy"><strong>{label}</strong><span>{STEP_COPY[key]}</span></span>
+          <span className="rt-pipe-state">{state === "running" ? "Working" : state === "done" ? "Done" : state === "failed" ? "Needs retry" : "Waiting"}</span>
+          {state === "failed" && <button type="button" className="rt-ghost rt-step-retry" onClick={onRetry}>Retry</button>}
+        </li>;
+      })}
+    </ol>
+  </motion.section>;
+}
+
+async function readSteps(response, onStep) {
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    buffer += decoder.decode(value, { stream: !done });
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    for (const line of lines) {
+      const event = JSON.parse(line);
+      if (event.error) throw new Error(event.error);
+      if (event.result) return event.result;
+      onStep(event);
+    }
+    if (done) throw new Error("The connection closed before the draft was ready. Please retry.");
+  }
 }
 
 async function fetchResumeFile(api, format, resume, signal) {
@@ -198,41 +362,76 @@ function ProjectDemos({ projects }) {
   );
 }
 
-export default function ResumeTool({ api }) {
-  const [view, setView] = useState("tailor");
-  const [builderOpened, setBuilderOpened] = useState(false);
-  const [mode, setMode] = useState("file");
-  const [file, setFile] = useState(null);
-  const [pasted, setPasted] = useState("");
-  const [jd, setJd] = useState("");
-  const [targetRole, setTargetRole] = useState("");
+export default function ResumeTool({ api, externalView, onViewChange, onHistorySaved, savedItem, onOpened }) {
+  const [internalView, setInternalView] = useState("tailor");
+  const view = externalView || internalView;
+  const setView = (next) => {
+    setInternalView(next);
+    onViewChange?.(next);
+  };
+  const [builderOpened, setBuilderOpened] = useState(externalView === "builder");
+
+  useEffect(() => {
+    if (externalView === "builder") setBuilderOpened(true);
+  }, [externalView]);
+  const [mode, setMode] = useKept("mode", "file");
+  const [file, setFile] = useKept("file", null);
+  const [pasted, setPasted] = useKept("pasted", "");
+  const [jd, setJd] = useKept("jd", "");
+  const [targetRole, setTargetRole] = useKept("targetRole", "");
   const [roleSuggestions, setRoleSuggestions] = useState([]);
   const [roleStatus, setRoleStatus] = useState("");
-  const [projectName, setProjectName] = useState("");
-  const [projectPurpose, setProjectPurpose] = useState("");
-  const [projectWork, setProjectWork] = useState("");
-  const [projectOutcome, setProjectOutcome] = useState("");
-  const [projectLiveUrl, setProjectLiveUrl] = useState("");
-  const [candidateType, setCandidateType] = useState("fresher");
-  const [stage, setStage] = useState("input"); // input | analyzing | analyzed | tailoring | done
-  const [analysis, setAnalysis] = useState(null);
-  const [analyzedInputs, setAnalyzedInputs] = useState(null);
-  const [resumeText, setResumeText] = useState("");
-  const [result, setResult] = useState(null);
-  const [error, setError] = useState("");
-  const [step, setStep] = useState(0);
-  const [builderResume, setBuilderResume] = useState(null);
+  const [projectName, setProjectName] = useKept("projectName", "");
+  const [projectPurpose, setProjectPurpose] = useKept("projectPurpose", "");
+  const [projectWork, setProjectWork] = useKept("projectWork", "");
+  const [projectOutcome, setProjectOutcome] = useKept("projectOutcome", "");
+  const [projectLiveUrl, setProjectLiveUrl] = useKept("projectLiveUrl", "");
+  const [candidateType, setCandidateType] = useKept("candidateType", "fresher");
+  const [retryGeneral, setRetryGeneral] = useKept("retryGeneral", false);
+  const [stage, setStage] = useKept("stage", "input"); // input | analyzing | analyzed | tailoring | done
+  const [analysis, setAnalysis] = useKept("analysis", null);
+  const [analyzedInputs, setAnalyzedInputs] = useKept("analyzedInputs", null);
+  const [resumeText, setResumeText] = useKept("resumeText", "");
+  const [result, setResult] = useKept("result", null);
+  const [error, setError] = useKept("error", "");
+
+  const [builderResume, setBuilderResume] = useKept("builderResume", null);
   const [over, setOver] = useState(false);
   const [downloading, setDownloading] = useState("");
+  const [templateStyle, setTemplateStyle] = useKept("templateStyle", preferredTemplate);
+  const [coverLetter, setCoverLetter] = useState("");
+  const [coverCopied, setCoverCopied] = useState(false);
+  const [coverLoading, setCoverLoading] = useState(false);
+  const [coverError, setCoverError] = useState("");
+  const [historySaving, setHistorySaving] = useState(false);
+  const [historySaved, setHistorySaved] = useState(false);
+  const [savedHistoryId, setSavedHistoryId] = useState(null);
+  const [savedSnapshot, setSavedSnapshot] = useState("");
+  const [historyError, setHistoryError] = useState("");
+  useEffect(() => {
+    setCoverLetter("");
+    setCoverError("");
+    setHistoryError("");
+  }, [result]);
   const [updatingSkills, setUpdatingSkills] = useState(false);
-  const [skillChoices, setSkillChoices] = useState([]);
-  const [confirmedSkills, setConfirmedSkills] = useState([]);
+  const [skillChoices, setSkillChoices] = useKept("skillChoices", []);
+  const [confirmedSkills, setConfirmedSkills] = useKept("confirmedSkills", []);
   const [pdf, setPdf] = useState(null);
   const [previewAttempt, setPreviewAttempt] = useState(0);
-  const draft = result?.resume;
+  const [steps, setSteps] = useKept("steps", {});
+  const [questionPlan, setQuestionPlan] = useKept("tailorQuestionPlan", []);
+  const [questionAnswers, setQuestionAnswers] = useKept("tailorQuestionAnswers", {});
+  const [questionIndex, setQuestionIndex] = useKept("tailorQuestionIndex", 0);
+  const draft = useMemo(() => result?.resume ? { ...result.resume, template: templateStyle } : null,
+    [result?.resume, templateStyle]);
+  useEffect(() => {
+    setHistorySaved(Boolean(savedHistoryId && savedSnapshot && draft && savedSnapshot === JSON.stringify(draft)));
+  }, [draft, savedHistoryId, savedSnapshot]);
   const scoreChange = result?.after && result.before ? result.after.score - result.before.score : 0;
   const newlyMatched = result?.after?.matched.filter((term) => !result.before.matched.includes(term)) || [];
   const pdfIsCurrent = pdf?.resume === draft && pdf?.attempt === previewAttempt;
+  const pdfReady = pdfIsCurrent && !!pdf?.file && !pdf?.error;
+  const generalResult = result?.mode === "general";
 
   useEffect(() => {
     if (stage !== "done" || !draft) return undefined;
@@ -246,18 +445,8 @@ export default function ResumeTool({ api }) {
   }, [api, draft, previewAttempt, stage]);
   const fileRef = useRef(null);
   const resultsRef = useRef(null);
-
   useEffect(() => {
-    if (stage !== "tailoring") return undefined;
-    setStep(0);
-    const id = setInterval(() => setStep((s) => Math.min(s + 1, STEPS.length - 1)), 2600);
-    return () => clearInterval(id);
-  }, [stage]);
-
-  useEffect(() => {
-    if (stage === "analyzed" || stage === "done") {
-      setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
-    }
+    if (stage !== "input") resultsRef.current?.scrollIntoView({ block: "start" });
   }, [stage]);
 
   const hasResume = mode === "builder" ? !!builderResume : mode === "file" ? !!file : pasted.trim().length >= 50;
@@ -270,7 +459,7 @@ export default function ResumeTool({ api }) {
   const canTailorGeneral = mode !== "builder" && hasResume && projectComplete && stage !== "analyzing" && stage !== "tailoring";
   const resumeInput = mode === "builder" ? builderResume : mode === "file" ? file : pasted.trim();
   const analysisIsCurrent = analyzedInputs?.resumeInput === resumeInput
-    && analyzedInputs?.jd === jd.trim() && analyzedInputs?.projectNotes === projectNotes.trim();
+    && analyzedInputs?.jd === jd.trim();
 
   useEffect(() => {
     setRoleSuggestions([]);
@@ -313,7 +502,11 @@ export default function ResumeTool({ api }) {
 
   const runAnalyze = async () => {
     if (!canAnalyze) return;
+
+
     setStage("analyzing");
+    setSteps({ parse: "running", match: "running" });
+    setQuestionPlan([]); setQuestionAnswers({}); setQuestionIndex(0);
     setError("");
     setResult(null);
     setAnalysis(null);
@@ -328,56 +521,94 @@ export default function ResumeTool({ api }) {
       const res = await fetch(`${api}/api/resume/analyze`, { method: "POST", body: form });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Couldn't analyze this resume.");
+
       setAnalysis(data.analysis);
       setAnalyzedInputs(inputs);
+      setSteps((current) => ({ ...current, parse: "done", match: "done" }));
       setSkillChoices(data.skill_choices || []);
       setConfirmedSkills([]);
       setResumeText(data.resume_text);
       setStage("analyzed");
     } catch (err) {
+
+
       setError(err.message || "Couldn't analyze this resume.");
       setStage("input");
     }
   };
 
-  const runTailor = async () => {
+  const runTailor = async (answers = questionAnswers) => {
     if (!analysisIsCurrent || !projectComplete) return;
+    setSavedHistoryId(null); setSavedSnapshot(""); setHistorySaved(false);
     setStage("tailoring");
+    setSteps({});
     setError("");
     try {
-      const res = await fetch(`${api}/api/resume/tailor`, {
+      const res = await fetch(`${api}/api/resume/tailor-stream`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...(mode === "builder" ? { resume: builderResume } : { resume_text: resumeText }),
-          job_description: analyzedInputs.jd,
+          job_description: analyzedInputs.jd, template: templateStyle,
           candidate_type: candidateType,
           project_name: projectName.trim(),
-          project_notes: analyzedInputs.projectNotes,
+          project_notes: projectNotes.trim(),
           project_live_url: projectLiveUrl.trim(),
           target_role: targetRole.trim(),
           confirmed_skills: confirmedSkills,
+          confirmed_facts: questionPlan.flatMap((item) => {
+            const fact = (answers[item.id] || "").trim();
+            return fact ? [{ section: item.section, entry: item.entry, company: item.company || "",
+              bullet_index: item.bullet_index, fact, skill: item.kind === "skill" ? item.skill : "" }] : [];
+          }),
+
           generation_id: globalThis.crypto?.randomUUID?.(),
         })
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Couldn't generate the resume.");
+      if (!res.ok) {
+        const problem = await res.json().catch(() => ({}));
+        throw new Error(typeof problem.detail === "string" ? problem.detail : "Couldn't generate the resume.");
+      }
+      const data = await readSteps(res, ({ step, status }) => setSteps((all) => ({ ...all, [step]: status })));
       setResult(data);
       setStage("done");
     } catch (err) {
       setError(err.message || "Couldn't generate the resume.");
-      setStage("analyzed");
+      setRetryGeneral(false); setStage("failed");
     }
+  };
+
+  const beginTailoring = () => {
+    const plan = buildTailoringQuestions({ resume: mode === "builder" ? builderResume : null, text: resumeText, analysis });
+    setQuestionPlan(plan); setQuestionAnswers({}); setQuestionIndex(0);
+    if (!plan.length) runTailor({});
+    else setStage("questioning");
+  };
+
+  const advanceQuestion = (skip = false) => {
+    const question = questionPlan[questionIndex];
+    const nextAnswers = { ...questionAnswers };
+    if (skip) delete nextAnswers[question.id];
+    setQuestionAnswers(nextAnswers);
+    if (questionIndex + 1 < questionPlan.length) setQuestionIndex(questionIndex + 1);
+    else runTailor(nextAnswers);
+  };
+
+  const skipAllQuestions = () => {
+    setQuestionAnswers({});
+    runTailor({});
   };
 
   const runGeneralTailor = async () => {
     if (!canTailorGeneral) return;
+    setSavedHistoryId(null); setSavedSnapshot(""); setHistorySaved(false);
     setStage("tailoring");
     setError("");
     setAnalysis(null);
     setResult(null);
     try {
       const form = new FormData();
+      form.append("template", templateStyle);
       form.append("candidate_type", candidateType);
       form.append("target_role", targetRole.trim());
       form.append("project_name", projectName.trim());
@@ -394,7 +625,7 @@ export default function ResumeTool({ api }) {
       setStage("done");
     } catch (err) {
       setError(err.message || "Couldn't generate the resume.");
-      setStage("input");
+      setRetryGeneral(true); setStage("failed");
     }
   };
 
@@ -403,27 +634,31 @@ export default function ResumeTool({ api }) {
     const selected = new Set(result.selected_skills);
     if (selected.has(skill)) selected.delete(skill);
     else selected.add(skill);
+    try {
+      await updateDraft({}, [...selected]);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const updateDraft = async (changes, selected = result.selected_skills || []) => {
     setUpdatingSkills(true);
     setError("");
     try {
-      const response = await fetch(`${api}/api/resume/tailor-review`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          resume: result.base_resume,
-          source_text: resumeText,
-          job_description: analyzedInputs.jd,
-          selected_skills: [...selected],
-        }),
+      const general = result.mode === "general";
+      const base = { ...(result.base_resume || result.resume), ...changes, template: templateStyle };
+      const response = await fetch(`${api}/api/resume/${general ? "builder/preview" : "tailor-review"}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ resume: base, page_mode: "one", source_text: resumeText,
+          job_description: general ? "" : analyzedInputs.jd, selected_skills: selected }),
       });
-      if (!response.ok) throw new Error("Couldn't update the required skills. Try again.");
-      const update = await response.json();
-      setResult((current) => current === result ? {
-        ...current, ...update, selected_skills: [...selected],
-        after: { ...update.after, evidence: current.after.evidence },
+      const update = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(typeof update.detail === "string" ? update.detail : "Couldn’t update your draft. Try again.");
+      setResult(current => current === result ? {
+        ...current, ...update, base_resume: base, selected_skills: selected,
+        ai_edits: current.ai_edits,
+        resume: general ? { ...base, changes: [] } : update.resume,
       } : current);
-    } catch (err) {
-      setError(err.message);
     } finally {
       setUpdatingSkills(false);
     }
@@ -434,7 +669,7 @@ export default function ResumeTool({ api }) {
     setDownloading(format);
     try {
       const blob = format === "pdf" && pdfIsCurrent && pdf.file
-        ? pdf.file : await fetchResumeFile(api, format, result.resume);
+        ? pdf.file : await fetchResumeFile(api, format, draft);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -450,8 +685,10 @@ export default function ResumeTool({ api }) {
 
   const reset = () => {
     setStage("input"); setAnalysis(null); setResult(null); setError(""); setFile(null); setPasted(""); setJd("");
+    setTemplateStyle("classic");
     setAnalyzedInputs(null); setResumeText(""); setTargetRole(""); setProjectName("");
     setSkillChoices([]); setConfirmedSkills([]); setPdf(null); setBuilderResume(null);
+    setSavedHistoryId(null); setSavedSnapshot(""); setHistorySaved(false); setHistoryError("");
     if (mode === "builder") setMode("file");
     setProjectPurpose(""); setProjectWork(""); setProjectOutcome(""); setProjectLiveUrl("");
   };
@@ -460,42 +697,166 @@ export default function ResumeTool({ api }) {
     reset();
     setMode("builder");
     setBuilderResume(structuredResume);
+    setTemplateStyle(structuredResume.template || "classic");
     setJd(job);
     setTargetRole(role);
     setCandidateType(profile);
     setView("tailor");
   };
 
+  useEffect(() => {
+    if (!savedItem?.resume) return;
+    const savedResume = { ...savedItem.resume, template: savedItem.resume.template || "classic" };
+    const savedJob = savedItem.job_description || "";
+    setBuilderResume(null);
+    setFile(null);
+    setPasted("");
+    setMode("file");
+    setJd(savedJob);
+    setTargetRole(savedItem.target_role || "");
+    setTemplateStyle(savedResume.template);
+    setResumeText(savedItem.source_text || "");
+    setAnalyzedInputs({ resumeInput: null, jd: savedJob, projectNotes: "" });
+    setAnalysis(null);
+    setResult({
+      resume: savedResume,
+      base_resume: savedResume,
+      mode: savedJob ? "tailored" : "general",
+      before: savedItem.before || null,
+      after: savedItem.after || null,
+      ai_edits: { summary: false, projects: [], experience: [], warnings: [], suggestions: [] },
+      required_skills: [], selected_skills: [], saved_id: savedItem.id,
+    });
+    setSavedHistoryId(savedItem.id);
+    setSavedSnapshot(JSON.stringify(savedResume));
+    setHistorySaved(true);
+    setError("");
+    setStage("done");
+    onOpened?.();
+  }, [savedItem, onOpened]);
+
+  const saveToHistory = async () => {
+    if (!draft || historySaving) return;
+    setHistorySaving(true);
+    setHistoryError("");
+    try {
+      const scoreVal = result?.after?.score ?? result?.before?.score ?? null;
+      const roleLabel = targetRole || result.resume?.headline || "Saved Resume";
+      const title = scoreVal != null ? `${roleLabel} · ATS ${scoreVal}%` : roleLabel;
+      const payload = {
+        title: title.slice(0, 140),
+        job_description: result.mode === "general" ? "" : (analyzedInputs?.jd || jd || ""),
+        target_role: targetRole || "",
+        score: scoreVal,
+        resume: draft,
+        before: result.before || null,
+        after: result.after || null,
+      };
+      const url = savedHistoryId ? `${api}/api/resume/history/${savedHistoryId}` : `${api}/api/resume/history`;
+      const response = await fetch(url, {
+        method: savedHistoryId ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || "Could not save resume. Try again.");
+      setSavedHistoryId(data.id);
+      setSavedSnapshot(JSON.stringify(draft));
+      setHistorySaved(true);
+      setResult((current) => current ? { ...current, saved_id: data.id } : current);
+      onHistorySaved?.();
+    } catch (err) {
+      setHistoryError(err?.message || "Could not save resume. Try again.");
+    } finally {
+      setHistorySaving(false);
+    }
+  };
+
+  const [lookup, setLookup] = useState(null);
+  async function findReferences() {
+    const name = projectName.trim();
+    setLookup({name, busy: true});
+    try {
+      const response = await fetch(api + "/api/resume/builder/project-optimize", {
+        method: "POST", headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({project_name:name, research_by_name:true})
+      });
+      const data = await response.json();
+      if (!response.ok || data.research_unavailable) throw new Error();
+      setLookup({name, refs:data.references || []});
+    } catch { setLookup({name, failed:true}); }
+  }
+  const projectFields = (<>
+        <p>Include only work you personally did. Your notes will appear in the tailored resume.</p>
+        <label>
+          <span>Project name</span>
+          <input className="rt-text" value={projectName} maxLength={100} onChange={(e) => setProjectName(e.target.value)} />
+        </label>
+        <button type="button" className="rt-ghost" disabled={!projectName.trim() || lookup?.busy} onClick={findReferences}>Search web by public project name</button>
+        {lookup?.name === projectName.trim() && <div role="status">
+          {lookup.busy ? "Searching…" : lookup.failed ? "Search unavailable. Try again." : !lookup.refs.length ? "No matching public sources found." :
+            <>Verify the source and describe your own contribution below.
+            {lookup.refs.map(ref => <p key={ref.url}><a href={ref.url} target="_blank" rel="noopener noreferrer">{ref.title}</a> {ref.snippet}</p>)}</>}
+        </div>}
+        <label>
+          <span>Problem and purpose</span>
+          <textarea className="rt-text" value={projectPurpose} maxLength={140}
+            onChange={(e) => setProjectPurpose(e.target.value)} placeholder="Who needed this, and what problem did it solve?" />
+        </label>
+        <label>
+          <span>What you built, configured, or tested</span>
+          <textarea className="rt-text" value={projectWork} maxLength={250} onChange={(e) => setProjectWork(e.target.value)} />
+        </label>
+        <label>
+          <span>Outcome or impact</span>
+          <textarea className="rt-text" value={projectOutcome} maxLength={140}
+            onChange={(e) => setProjectOutcome(e.target.value)} placeholder="What worked, changed, or did you measure?" />
+        </label>
+        <label>
+          <span>Live demo URL (optional)</span>
+          <input className="rt-text" type="url" value={projectLiveUrl} maxLength={500}
+            onChange={(e) => setProjectLiveUrl(e.target.value)} placeholder="https://…" />
+        </label>
+        {!projectComplete && <p>Add the project name and what you personally did to include these details.</p>}
+  </>);
+
   return (
     <div className={`resume-tool${view === "builder" ? " resume-tool--builder" : ""}`}>
-      <motion.div className="rt-hero" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
-        <span className="rt-badge"><Target size={14} /> Resume ATS Match</span>
-        <h1>Tailor your resume to <span className="rt-grad">any job</span></h1>
-        <p>Tailor your resume to a specific job description or create a general ATS-friendly draft without one. Zenoxi keeps your experience grounded in the resume you provide.</p>
-      </motion.div>
+      {!externalView && (
+        <>
+          <motion.div className="rt-hero" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
+            <span className="rt-badge"><Target size={14} /> Resume ATS Match</span>
+            <h1>Tailor your resume to <span className="rt-grad">any job</span></h1>
+            <p>Tailor your resume to a specific job description or create a general ATS-friendly draft without one. Zenoxi keeps your experience grounded in the resume you provide.</p>
+          </motion.div>
 
-      <div className="rb-switch" role="group" aria-label="Resume tools">
-        <button type="button" className="rt-ghost" aria-pressed={view === "tailor"} onClick={() => setView("tailor")}>
-          ATS Match and Tailoring
-        </button>
-        <button type="button" className="rt-ghost" aria-pressed={view === "builder"} onClick={() => {
-          setBuilderOpened(true);
-          setView("builder");
-        }}>Guided Resume Builder</button>
-      </div>
+          <div className="rb-switch" role="group" aria-label="Resume tools">
+            <button type="button" className="rt-ghost" aria-pressed={view === "tailor"} onClick={() => setView("tailor")}>
+              ATS Match and Tailoring
+            </button>
+            <button type="button" className="rt-ghost" aria-pressed={view === "builder"} onClick={() => {
+              setBuilderOpened(true);
+              setView("builder");
+            }}>Guided Resume Builder</button>
+          </div>
+        </>
+      )}
       {builderOpened && <div hidden={view !== "builder"}>
         <ResumeBuilder api={api} active={view === "builder"} onTailor={openDraftForTailoring} />
       </div>}
       <div hidden={view !== "tailor"}>
-      <p className="rt-note">For advanced tailoring and section-by-section editing, use Guided Resume Builder.</p>
+      {!externalView && <p className="rt-note">For advanced tailoring and section-by-section editing, use Guided Resume Builder.</p>}
+      <div hidden={["done","tailoring","failed"].includes(stage)}>
       <div className="rt-candidate-type" role="group" aria-label="Resume format">
-        <span>Choose your profile</span>
-        <div className="rt-candidate-options">
-          {[['fresher', 'Fresher'], ['experienced', 'Experienced']].map(([value, label]) => (
-            <button key={value} type="button" aria-pressed={candidateType === value} className={candidateType === value ? 'selected' : ''} onClick={() => setCandidateType(value)}>{label}</button>
-          ))}
-        </div>
         <small>{resumeProfileOrder[candidateType]}</small>
+        <div className="rt-profile-right">
+          <span>Choose your profile</span>
+          <div className="rt-candidate-options">
+            {[['fresher', 'Fresher'], ['experienced', 'Experienced']].map(([value, label]) => (
+              <button key={value} type="button" aria-pressed={candidateType === value} className={candidateType === value ? 'selected' : ''} onClick={() => setCandidateType(value)}>{label}</button>
+            ))}
+          </div>
+        </div>
       </div>
 
       <div className="rt-inputs">
@@ -581,37 +942,17 @@ export default function ResumeTool({ api }) {
         )}
       </div>
 
-      <details className="rt-project-notes">
-        <summary>Add project details (optional)</summary>
-        <p>Include only work you personally did. Your notes will appear in the tailored resume.</p>
-        <label>
-          <span>Project name</span>
-          <input className="rt-text" value={projectName} maxLength={100} onChange={(e) => setProjectName(e.target.value)} />
-        </label>
-        <label>
-          <span>Problem and purpose</span>
-          <textarea className="rt-text" value={projectPurpose} maxLength={140}
-            onChange={(e) => setProjectPurpose(e.target.value)} placeholder="Who needed this, and what problem did it solve?" />
-        </label>
-        <label>
-          <span>What you built, configured, or tested</span>
-          <textarea className="rt-text" value={projectWork} maxLength={250} onChange={(e) => setProjectWork(e.target.value)} />
-        </label>
-        <label>
-          <span>Outcome or impact</span>
-          <textarea className="rt-text" value={projectOutcome} maxLength={140}
-            onChange={(e) => setProjectOutcome(e.target.value)} placeholder="What worked, changed, or did you measure?" />
-        </label>
-        <label>
-          <span>Live demo URL (optional)</span>
-          <input className="rt-text" type="url" value={projectLiveUrl} maxLength={500}
-            onChange={(e) => setProjectLiveUrl(e.target.value)} placeholder="https://…" />
-        </label>
-        {!projectComplete && <p>Add the project name and what you personally did to include these details.</p>}
+      {!analysis && (      <details className="rt-project-notes">
+        <summary>
+          <span>Add project details (optional)</span>
+          <ChevronDown size={16} className="rt-project-chevron" aria-hidden="true" />
+        </summary>
+        {projectFields}
       </details>
 
+      )}
       <AnimatePresence>
-        {error && stage !== "done" && (
+        {error && stage !== "failed" && stage !== "done" && (
           <motion.p className="rt-error" role="alert" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
             <XCircle size={15} /> {error}
           </motion.p>
@@ -632,9 +973,42 @@ export default function ResumeTool({ api }) {
         )}
       </div>
 
-      <div ref={resultsRef} />
+      </div>
+      <div ref={resultsRef} style={{scrollMarginTop: 96}} />
       <AnimatePresence mode="wait">
-        {analysis && stage !== "done" && (
+        {stage === "analyzing" && (
+          <section className="rt-results rt-pipeline-card" role="status" aria-live="polite">
+            <StepList steps={steps} onRetry={runAnalyze} />
+          </section>
+        )}
+        {stage === "questioning" && questionPlan[questionIndex] && (
+          <section className="rt-results rt-pipeline-card rt-question-stage" aria-live="polite">
+            <StepList steps={steps} onRetry={() => runTailor()} />
+            <AnimatePresence mode="wait">
+              <TailoringQuestion key={questionPlan[questionIndex].id} question={questionPlan[questionIndex]}
+                index={questionIndex} total={questionPlan.length} answer={questionAnswers[questionPlan[questionIndex].id] || ""}
+                onAnswer={(value) => setQuestionAnswers((current) => ({ ...current, [questionPlan[questionIndex].id]: value }))}
+                onContinue={() => advanceQuestion(false)} onSkip={() => advanceQuestion(true)} onSkipAll={skipAllQuestions} />
+            </AnimatePresence>
+          </section>
+        )}
+        {stage === "tailoring" && (
+          <section className="rt-results rt-pipeline-card" aria-live="polite">
+            <StepList steps={steps} onRetry={runTailor} />
+          </section>
+        )}
+        {stage === "failed" && <section className="rt-results rt-pipeline-card rt-failed-card" role="alert" aria-live="assertive">
+          <div className="rt-failed-heading"><XCircle size={20} /><div><h3>We couldn’t finish this draft</h3><p>{error || "Your inputs are still here. Retry the failed step or review the inputs."}</p></div></div>
+          {!retryGeneral && <StepList steps={steps} onRetry={() => runTailor()} />}
+          <div className="rt-failed-actions">
+            <button type="button" className="rt-primary" onClick={() => retryGeneral ? runGeneralTailor() : runTailor()}>Retry draft</button>
+            <button type="button" className="rt-ghost" onClick={() => {setError(""); setStage(analysis ? "analyzed" : "input");}}>Review inputs</button>
+          </div>
+        </section>}
+
+        {analysis && stage === "analyzed" && (() => {
+          const canGenerate = analysisIsCurrent && projectComplete;
+          return (
           <motion.section key="analysis" className="rt-results" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
             <div className="rt-score-row">
               <ScoreRing value={analysis.score} label="estimate" />
@@ -644,122 +1018,212 @@ export default function ResumeTool({ api }) {
                 <p className="rt-note">A skills mention can raise keyword overlap. Review the evidence for required skills below.</p>
               </div>
             </div>
-            <RequiredSkillProjection analysis={analysis} />
-            <RequirementEvidence evidence={analysis.evidence} />
-            <KeywordList title="Matched keywords" items={analysis.matched} kind="hit" />
-            <KeywordList title="Missing keywords" items={analysis.missing} kind="miss" />
-            {analysisIsCurrent && <SkillReview choices={skillChoices.filter((choice) => choice.missing)}
-              selected={confirmedSkills} busy={stage === "tailoring"}
-              onToggle={(skill) => setConfirmedSkills((skills) => skills.includes(skill)
-                ? skills.filter((item) => item !== skill) : [...skills, skill])} />}
-            <Checks checks={analysis.checks} />
+            {analysisIsCurrent && <Questions title="Before we tailor your resume" labels={["Skills", "Projects", "Role"]}>
+              <div>
+                <h3>Which missing skills have you used?</h3>
+                <p>Confirm only skills you can discuss. When the job lists alternatives, one is enough.</p>
+                {!skillChoices.some(choice => choice.missing) && <p>No additional skills to confirm.</p>}
+                <SkillReview choices={skillChoices.filter(choice => choice.missing)}
+                  selected={confirmedSkills} onToggle={skill => setConfirmedSkills(prev =>
+                    prev.includes(skill) ? prev.filter(item => item !== skill) : [...prev, skill])} />
+                <RequiredSkillProjection analysis={analysis} />
+              </div>
+              <div>
+                <h3>Is there another example you want to include?</h3>
+                <p>Use an existing project’s exact name to add details, or enter a new project. Leave this blank to skip.</p>
+                {confirmedSkills.length > 0 && <p>Did you use {confirmedSkills.join(" or ")} in this project?</p>}
+                {projectFields}
 
-            {stage === "tailoring" ? (
-              <motion.div className="rt-working" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-                <Orb size={64} state="thinking" />
-                <div>
-                  <AnimatePresence mode="wait">
-                    <motion.strong key={step} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
-                      {STEPS[step]}…
-                    </motion.strong>
-                  </AnimatePresence>
-                  <span>This can take up to a minute on free models.</span>
-                </div>
-              </motion.div>
-            ) : (
-              <>
+              </div>
+              <div>
+                <h3>Which role should your summary target?</h3>
+                <label>Job title<input className="rt-text" maxLength={100} value={targetRole} placeholder={roleSuggestions[0]?.title || "Use the job description"}
+                  onChange={event => setTargetRole(event.target.value)} /></label>
+                <p>{confirmedSkills.length ? "Skills you confirmed · " + confirmedSkills.join(", ") : "No extra skills selected."}</p>
+                <p>{projectName.trim() ? "Project · " + projectName : "Using the projects already in your resume."}</p>
+                <p>You can review the summary and add bullets after generation.</p>
+              </div>
+            </Questions>}
+            <details className="rt-panel rt-checks-details"><summary>Compare your resume with the job description</summary>
+            <RequirementEvidence evidence={analysis.evidence} />
+            <div className="rt-kw-grid">
+              <KeywordList title="Matched keywords" items={analysis.matched} kind="hit" />
+              <KeywordList title="Missing keywords" items={analysis.missing} kind="miss" />
+            </div>
+            </details>
+            <details className="rt-panel"><summary>Format checks</summary><Checks checks={analysis.checks} /></details>
+
+            <div className="rt-results-foot">
+              <div className="rt-results-foot-note">
                 {!analysisIsCurrent && <p>Re-analyze to include your latest edits.</p>}
-                {!projectComplete && <p>Enter both a project name and project notes to include the project.</p>}
-                <motion.button type="button" className="rt-primary rt-big" onClick={runTailor} disabled={!analysisIsCurrent || !projectComplete} whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }}>
-                  <Sparkles size={18} /> Generate tailored ATS resume <ArrowRight size={17} />
-                </motion.button>
-              </>
-            )}
+                {!projectComplete && <p>Open Projects and add the project name and your contribution, or clear the fields to skip.</p>}
+                {canGenerate && (
+                  <p>Ready to rewrite bullets and optimize formatting for this role.</p>
+                )}
+              </div>
+              <motion.button type="button" className="rt-primary rt-big" onClick={beginTailoring} disabled={!canGenerate} whileHover={canGenerate ? { scale: 1.01 } : undefined} whileTap={canGenerate ? { scale: 0.98 } : undefined}>
+                <Sparkles size={16} /> Generate tailored ATS resume <ArrowRight size={15} />
+              </motion.button>
+            </div>
           </motion.section>
-        )}
+          );
+        })()}
 
         {stage === "done" && result && (
-          <motion.section key="done" className="rt-results" aria-busy={updatingSkills} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }}>
-            {result.mode === "general" ? (
-              <div className="rt-score-text rt-general-result">
-                <h2>Your general resume draft is ready</h2>
-                <p>No job description was used, so this result has no job-match score. Add a job description to check role-specific keyword coverage.</p>
-                <p className="rt-note">Use “Clear resume data” to remove the uploaded or pasted resume and generated draft from this page. A PDF you downloaded stays in your device’s downloads.</p>
-                <div className="rt-download">
-                  <motion.button type="button" className="rt-primary" onClick={() => download("pdf")} disabled={!!downloading || updatingSkills} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
-                    {downloading === "pdf" ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />} Download PDF
-                  </motion.button>
-                  <button type="button" className="rt-ghost" onClick={() => download("docx")} disabled={!!downloading || updatingSkills}>
-                    {downloading === "docx" ? <LoaderCircle size={15} className="spin" /> : <FileText size={15} />} Word (.docx)
-                  </button>
-                  <button type="button" className="rt-ghost" onClick={reset}><Trash2 size={15} /> Clear resume data</button>
-                </div>
-              </div>
-            ) : <div className="rt-compare">
-              <ScoreRing value={result.before.score} label="before" size={112} />
-              <motion.span className="rt-arrow" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.8 }}><ArrowRight size={22} /></motion.span>
-              <ScoreRing value={result.after.score} label="after" size={112} delay={0.6} />
-              <div className="rt-score-text">
-                <h2>Your tailored resume is ready</h2>
-                <p aria-live="polite">
+          <motion.section key="done" className="rt-results rt-result-full" aria-busy={updatingSkills} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }}>
+            <header className="rt-result-head">
+              {result.before && result.after && <div className="rt-result-rings">
+                <ScoreRing value={result.before.score} label="before" size={88} />
+                <ArrowRight size={19} aria-hidden="true" />
+                <ScoreRing value={result.after.score} label="after" size={88} delay={0.3} />
+              </div>}
+              <div className="rt-result-title">
+                <h2>{generalResult ? "Your general resume is ready" : "Your tailored resume is ready"}</h2>
+                {result.before && result.after ? <p aria-live="polite">
                   {scoreChange > 0 ? `Up ${scoreChange} points. ` : scoreChange < 0 ? `Down ${-scoreChange} points. ` : "Score unchanged. "}
                   Keywords {result.before.keyword_score}% → {result.after.keyword_score}% · Format {result.before.format_score}% → {result.after.format_score}%
-                </p>
-                <div className="rt-download">
-                  <motion.button type="button" className="rt-primary" onClick={() => download("pdf")} disabled={!!downloading || updatingSkills} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
-                    {downloading === "pdf" ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />} Download PDF
-                  </motion.button>
-                  <button type="button" className="rt-ghost" onClick={() => download("docx")} disabled={!!downloading || updatingSkills}>
-                    {downloading === "docx" ? <LoaderCircle size={15} className="spin" /> : <FileText size={15} />} Word (.docx)
-                  </button>
-                  <button type="button" className="rt-ghost" onClick={() => setStage("analyzed")}><RotateCcw size={15} /> Back</button>
-                  <button type="button" className="rt-ghost" onClick={reset}><Trash2 size={15} /> Clear resume data</button>
-                </div>
+                </p> : <p>{generalResult ? "No job description was used, so this result has no job-match score." : `Saved for ${targetRole || result.resume.headline || "your target role"}.`}</p>}
+                <p className="rt-meta-strip">{pdfReady ? `${(pdf.file.size / 1024).toFixed(1)} KB` : "A4 PDF preview updates with your selection"} · A4 (210 × 297 mm)</p>
               </div>
-            </div>}
+              <div className="rt-save-wrap">
+                <button type="button" className={`rt-save-button${historySaved ? " is-saved" : ""}`}
+                  disabled={historySaving || historySaved} onClick={saveToHistory}
+                  aria-label={historySaved ? "Resume saved" : historySaving ? "Saving resume" : "Save resume"}
+                  title={historySaved ? "Saved" : "Save resume"}>
+                  {historySaved ? <BookmarkCheck size={17} fill="currentColor" /> : historySaving ? <LoaderCircle size={17} className="spin" /> : <Bookmark size={17} />}
+                  {historySaving ? "Saving…" : historySaved ? "Saved" : "Save"}
+                </button>
+                {historyError && <p className="rt-error" role="alert">{historyError}
+                  <button type="button" className="rt-inline-retry" onClick={saveToHistory}>Retry save</button>
+                </p>}
+              </div>
+            </header>
 
+            {result.after && result.before && result.after.score <= result.before.score && <p className="rt-note rt-result-alert">
+              {result.after.keyword_score === result.before.keyword_score && "Keyword coverage stayed the same. "}
+              {result.after.format_score < result.before.format_score && "The draft passed fewer format checks. "}
+              The estimate measures keywords and format checks, so wording and layout edits alone may leave it unchanged.
+            </p>}
+            {!!result.ai_edits?.warnings?.length && <div className="rt-panel warn rt-result-alert" role="status">
+              <strong>Review before exporting</strong><p>{result.ai_edits.warnings.join(" · ")}</p>
+            </div>}
+            {!!result.resume.changes?.length && <div className="rt-panel rt-result-alert">
+              <h3><CheckCircle2 size={16} /> Changes applied</h3>
+              <ul>{result.resume.changes.map((change, index) => <li key={index}>{change}</li>)}</ul>
+            </div>}
+            {!!result.ai_edits?.suggestions?.length && <details className="rt-panel rt-checks-details rt-result-alert" open>
+              <summary>AI suggestions held for review ({result.ai_edits.suggestions.length})</summary>
+              <ul>{result.ai_edits.suggestions.map((item, index) => <li key={`${item.section}-${item.entry || "summary"}-${index}`}>
+                <strong>{item.entry || (item.section === "summary" ? "Professional Summary" : item.section)}</strong>
+                {item.bullet_index != null && ` · bullet ${item.bullet_index + 1}`}
+                {item.suggestion && <p>{item.suggestion}</p>}
+                {item.suggestion && <button type="button" className="rt-ghost" disabled={updatingSkills || !pdfReady} onClick={async () => {
+                  const base = result.base_resume || result.resume;
+                  const changes = item.section === "summary" ? { summary: item.suggestion } : {
+                    [item.section]: base[item.section].map((row) => [row.name, row.company, row.title].includes(item.entry)
+                      ? { ...row, bullets: row.bullets.map((bullet, i) => i === item.bullet_index ? item.suggestion : bullet) } : row) };
+                  try {
+                    await updateDraft(changes);
+                    setResult((current) => ({ ...current, ai_edits: { ...current.ai_edits,
+                      suggestions: current.ai_edits.suggestions.filter((other) => other !== item) } }));
+                  } catch (err) { setError(err.message); }
+                }}>I checked this, use it</button>}
+              </li>)}</ul>
+            </details>}
+
+            <div className="rt-template-panel">
+              <div><h3>Resume template</h3><p>Choose a layout. Your preview and exports update together.</p></div>
+              <div className="ld-chips rt-template-strip" role="group" aria-label="Resume template">
+                {resumeTemplates.map(([key, label]) => <button key={key} type="button" aria-pressed={templateStyle === key}
+                  className={templateStyle === key ? "on" : ""} onClick={() => setTemplateStyle(key)}>{label}</button>)}
+              </div>
+            </div>
+            <ResumePdfPreview file={pdfReady ? pdf.file : null} pending={!pdfReady || updatingSkills}
+              error={pdfIsCurrent && pdf.error} onRetry={() => setPreviewAttempt((attempt) => attempt + 1)} />
+            <div className="rt-export-actions" aria-label="Resume export actions">
+              <motion.button type="button" className="rt-primary" onClick={() => download("pdf")} disabled={!pdfReady || !!downloading || updatingSkills} whileHover={pdfReady ? { scale: 1.02 } : undefined} whileTap={pdfReady ? { scale: 0.98 } : undefined}>
+                {downloading === "pdf" ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />} Download PDF
+              </motion.button>
+              <button type="button" className="rt-ghost" disabled={!pdfReady || !!downloading || updatingSkills}
+                onClick={() => { const url = URL.createObjectURL(pdf.file); window.open(url, "_blank", "noopener,noreferrer"); setTimeout(() => URL.revokeObjectURL(url), 60000); }}>
+                <ExternalLink size={15} /> Preview PDF
+              </button>
+              <button type="button" className="rt-ghost" onClick={() => download("docx")} disabled={!pdfReady || !!downloading || updatingSkills}>
+                {downloading === "docx" ? <LoaderCircle size={15} className="spin" /> : <FileText size={15} />} Word (.docx)
+              </button>
+              <button type="button" className="rt-ghost" disabled={!pdfReady || !!downloading || updatingSkills} onClick={() => {
+                const blob = new Blob([JSON.stringify(draft, null, 2)], { type: "application/json" });
+                const url = URL.createObjectURL(blob); const link = document.createElement("a");
+                link.href = url; link.download = `${(result.resume?.name || "resume").toLowerCase().replace(/\s+/g, "-")}.json`;
+                link.click(); URL.revokeObjectURL(url);
+              }}><Download size={15} /> JSON</button>
+            </div>
+            <div className="rt-result-quiet-actions">
+              <button type="button" className="rt-ghost" onClick={() => setStage(analysis ? "analyzed" : "input")}><RotateCcw size={15} /> Back</button>
+              <button type="button" className="rt-ghost" onClick={() => { setResult(null); setSavedHistoryId(null); setSavedSnapshot(""); setStage(analysis ? "analyzed" : "input"); }}><Trash2 size={15} /> Delete draft</button>
+              <button type="button" className="rt-ghost" onClick={reset}><Trash2 size={15} /> Clear all</button>
+            </div>
             {error && <p className="rt-error" role="alert">{error}</p>}
-            <SkillReview choices={result.required_skills || []} selected={result.selected_skills || []}
-              onToggle={toggleRequiredSkill} busy={updatingSkills || !!downloading} draftReady />
-            {result.after && result.after.score <= result.before.score && (
-              <p className="rt-note">
-                {result.after.keyword_score === result.before.keyword_score && "Keyword coverage stayed the same. "}
-                {result.after.format_score < result.before.format_score && "The draft passed fewer format checks. "}
-                The estimate measures keywords and format checks, so wording and layout edits alone may leave it unchanged.
-              </p>
-            )}
-            {result.after && <details className="rt-panel">
-              <summary>See the tailored draft’s format checks</summary>
+
+            <details className="rt-panel rt-checks-details rt-result-details">
+              <summary>Edit resume sections and skills<ChevronDown size={16} aria-hidden="true" /></summary>
+              <DraftReview api={api} resume={result.resume} jd={generalResult ? "" : (analyzedInputs?.jd || jd)}
+                role={targetRole} disabled={updatingSkills || !!downloading || historySaving || coverLoading || !pdfReady}
+                onApply={updateDraft} focusSkills={(result.after?.evidence || []).filter((item) => item.status !== "covered").map((item) => item.skill)}
+                skills={result.required_skills?.length
+                  ? <SkillReview choices={result.required_skills} selected={result.selected_skills || []}
+                      onToggle={toggleRequiredSkill} busy={updatingSkills} draftReady />
+                  : <p>{result.resume.skills?.flatMap((group) => group.items || []).join(", ") || "No skills listed."} Edit individual skills in Guided Resume Builder.</p>} />
+            </details>
+            {result.after && <details className="rt-panel rt-checks-details rt-result-details">
+              <summary>Skills and job evidence<ChevronDown size={16} aria-hidden="true" /></summary>
+              <RequiredSkillProjection analysis={result.after} />
+              <RequirementEvidence evidence={result.after.evidence} />
+            </details>}
+            {result.after && <details className="rt-panel rt-checks-details rt-result-details">
+              <summary>Keyword lists<ChevronDown size={16} aria-hidden="true" /></summary>
+              <div className="rt-kw-grid">
+                <KeywordList title="Newly matched keywords" items={newlyMatched} kind="hit" />
+                <KeywordList title="Keywords still missing" items={result.after.missing || []} kind="miss" />
+              </div>
+            </details>}
+            {result.after && <details className="rt-panel rt-checks-details rt-result-details">
+              <summary>Format checks<ChevronDown size={16} aria-hidden="true" /></summary>
               <Checks checks={result.after.checks} />
             </details>}
-            <KeywordList title="Newly matched keywords" items={newlyMatched} kind="hit" />
-            <KeywordList title="Keywords still missing" items={result.after?.missing || []} kind="miss" />
-            <RequiredSkillProjection analysis={result.after} />
-            <RequirementEvidence evidence={result.after?.evidence} />
-            <div className="rt-two">
-              {result.resume.changes.length > 0 && (
-                <div className="rt-panel">
-                  <h3><CheckCircle2 size={16} /> Changes applied</h3>
-                  <ul>{result.resume.changes.map((c, i) => (
-                    <motion.li key={i} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.3 + i * 0.05 }}>{c}</motion.li>
-                  ))}</ul>
+            <details className="rt-panel rt-checks-details rt-result-details">
+              <summary>Version diff<ChevronDown size={16} aria-hidden="true" /></summary>
+              <div className="rt-diff-grid">
+                <div className="rt-diff-col"><strong>Original input</strong><p>{resumeText || "Original file not retained in this saved draft."}</p></div>
+                <div className="rt-diff-col is-tailored"><strong>Tailored output</strong><p>{result.resume.summary || "Resume summary"}</p></div>
+              </div>
+            </details>
+            <details className="rt-panel rt-checks-details rt-result-details">
+              <summary>Cover letter<ChevronDown size={16} aria-hidden="true" /></summary>
+              <div className="rt-cover-tools">
+                <p>Generate a letter from this resume and target role.</p>
+                <div className="rt-download">
+                  <button type="button" className="rt-primary" disabled={coverLoading} onClick={async () => {
+                    setCoverLoading(true); setCoverError("");
+                    try {
+                      const response = await fetch(`${api}/api/resume/cover-letter`, { method: "POST", headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ resume: draft, job_description: generalResult ? "" : (analyzedInputs?.jd || jd), target_role: targetRole || result.resume?.headline || "" }) });
+                      const data = await response.json().catch(() => ({}));
+                      if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+                      if (data.cover_letter) setCoverLetter(data.cover_letter);
+                    } catch (err) { setCoverError(err.message || "Failed to generate cover letter"); }
+                    finally { setCoverLoading(false); }
+                  }}><Sparkles size={14} /> {coverLoading ? "Generating…" : coverLetter ? "Regenerate cover letter" : "Generate cover letter"}</button>
+                  {coverLetter && <button type="button" className="rt-ghost" onClick={() => { navigator.clipboard?.writeText(coverLetter); setCoverCopied(true); setTimeout(() => setCoverCopied(false), 1600); }}>{coverCopied ? "Copied ✓" : "Copy"}</button>}
                 </div>
-              )}
-              {result.resume.suggestions.length > 0 && (
-                <div className="rt-panel warn">
-                  <h3><Lightbulb size={16} /> Suggested details to review</h3>
-                  <p>Add these details only when they describe work you actually did.</p>
-                  <div className="kw-chips">
-                    {[...new Set(result.resume.suggestions)].slice(0, 14).map((s) => <span key={s} className="kw-chip miss">{s}</span>)}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <ResumePdfPreview file={pdfIsCurrent && !updatingSkills ? pdf?.file : null}
-              pending={updatingSkills || !pdfIsCurrent} error={pdfIsCurrent && pdf?.error}
-              onRetry={() => setPreviewAttempt((attempt) => attempt + 1)} />
-            <ProjectDemos projects={result.resume.projects} />
+                {coverError && <p className="rt-error" role="alert">{coverError}</p>}
+                {coverLetter && <textarea className="rt-text" rows={8} value={coverLetter} onChange={(event) => setCoverLetter(event.target.value)} />}
+              </div>
+            </details>
+            <details className="rt-panel rt-checks-details rt-result-details">
+              <summary>Project demos and publication tips<ChevronDown size={16} aria-hidden="true" /></summary>
+              <ProjectDemos projects={result.resume.projects || []} />
+            </details>
           </motion.section>
         )}
       </AnimatePresence>

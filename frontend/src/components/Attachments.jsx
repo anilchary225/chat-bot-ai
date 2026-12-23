@@ -1,3 +1,4 @@
+import { Image as ImageIcon } from "lucide-react";
 import { motion } from "framer-motion";
 import {
   AlertCircle,
@@ -20,6 +21,7 @@ const ext = (name = "") => name.split(".").pop().toLowerCase();
 export const isSupported = (name) => EXTENSIONS.includes(ext(name));
 
 function iconFor(kind) {
+  if (["image", "png", "webp", "jpg", "jpeg"].includes(kind)) return ImageIcon;
   if (["csv", "tsv"].includes(kind)) return FileSpreadsheet;
   if (["pdf", "docx", "txt", "md", "markdown"].includes(kind)) return FileText;
   return FileCode2;

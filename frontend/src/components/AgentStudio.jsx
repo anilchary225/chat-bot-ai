@@ -1,7 +1,10 @@
+import WorkspaceBanner from "./WorkspaceBanner";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
+  ArrowRight,
   ArrowUp,
   BarChart3,
   Check,
@@ -64,7 +67,7 @@ function StatusPill({ agent }) {
 
 // ------------------------------------------------------------------ list + create
 
-function AgentsHome({ apiBase, onOpen, onError }) {
+function AgentsHome({ apiBase, onOpen, onError, compact }) {
   const [agents, setAgents] = useState(null);
   const [creating, setCreating] = useState(false);
   const [business, setBusiness] = useState("");
@@ -72,7 +75,12 @@ function AgentsHome({ apiBase, onOpen, onError }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api(apiBase, "/api/agents").then(setAgents).catch((e) => { setAgents([]); onError(e.message); });
+    api(apiBase, "/api/agents")
+      .then((list) => setAgents(Array.isArray(list) ? list : []))
+      .catch((e) => {
+        setAgents([]);
+        onError?.(e.message);
+      });
   }, [apiBase, onError]);
 
   const create = async (event) => {
@@ -91,61 +99,136 @@ function AgentsHome({ apiBase, onOpen, onError }) {
 
   return (
     <div className="ag-home">
-      <motion.div className="ag-hero" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
-        <span className="rt-badge"><Bot size={14} /> Website Agents</span>
-        <h1>An AI assistant for <span className="rt-grad">your website</span></h1>
-        <p>Tell Zenoxi about your business in a quick chat. It builds an assistant that answers your visitors from
-          your information and collects inquiries, then you add it to your site with one line of code.</p>
-      </motion.div>
+      {compact && (
+        <WorkspaceBanner kind="agents" title="Answer questions on your website"
+          description="Create a chatbot, add your business details and test its replies before you put it on your site.">
+          <button type="button" onClick={() => setCreating(true)}><Plus size={17} />Create a chatbot</button>
+        </WorkspaceBanner>
+      )}
+      {!compact && (
+        <motion.div className="ag-hero" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
+          <span className="rt-badge"><Bot size={14} /> Website AI Chatbots</span>
+          <h1>An AI assistant for <span className="rt-grad">your website</span></h1>
+          <p>Tell Zenoxi about your business in a quick chat. It builds an assistant that answers your visitors from
+            your information and collects inquiries, then you add it to your site with one line of code.</p>
+        </motion.div>
+      )}
 
       <div className="ag-grid">
-        <motion.button type="button" className="ag-card ag-new" onClick={() => setCreating(true)} whileHover={{ y: -3 }} whileTap={{ scale: 0.98 }}
+        <motion.button type="button" className="ag-card ag-new" onClick={() => setCreating(true)} whileHover={{ y: -2 }} whileTap={{ scale: 0.985 }}
           initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}>
-          <span className="ag-new-icon"><Plus size={22} /></span>
-          <strong>Create a new agent</strong>
-          <em>About 5 minutes</em>
+          <span className="ag-new-icon"><Plus size={20} /></span>
+          <div className="ag-new-copy">
+            <strong>Create a new agent</strong>
+            <em>About 5 minutes</em>
+          </div>
         </motion.button>
         {agents === null && <div className="ag-card ag-loading"><LoaderCircle className="spin" size={20} /></div>}
         {agents?.map((a, i) => (
-          <motion.button key={a.id} type="button" className="ag-card" onClick={() => onOpen(a)} whileHover={{ y: -3 }}
+          <motion.button key={a.id} type="button" className="ag-card" onClick={() => onOpen(a)} whileHover={{ y: -2 }} whileTap={{ scale: 0.99 }}
             initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 * (i + 1) }}>
             <div className="ag-card-top">
               <AgentAvatar agent={a} />
               <StatusPill agent={a} />
             </div>
-            <strong>{a.name}</strong>
-            <em>{a.business_name}</em>
+            <div className="ag-card-body">
+              <strong>{a.name}</strong>
+              <em>{a.business_name}</em>
+            </div>
             <div className="ag-card-stats">
-              <span><Inbox size={13} /> {a.stats?.leads ?? 0} {a.stats?.leads === 1 ? "lead" : "leads"}</span>
-              <span><MessageSquareText size={13} /> {a.stats?.messages_today ?? 0} today</span>
+              <div className="ag-card-metrics">
+                <span><Inbox size={13} /> {a.stats?.leads ?? 0} {a.stats?.leads === 1 ? "lead" : "leads"}</span>
+                <span><MessageSquareText size={13} /> {a.stats?.messages_today ?? 0} today</span>
+              </div>
+              <span className="ag-card-open">Open <ArrowRight size={13} /></span>
             </div>
           </motion.button>
         ))}
       </div>
 
-      <AnimatePresence>
-        {creating && (
-          <motion.div className="modal-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            onClick={(e) => { if (e.target === e.currentTarget && !busy) setCreating(false); }}>
-            <motion.form className="delete-dialog ag-create" onSubmit={create} initial={{ y: 30, scale: 0.95 }} animate={{ y: 0, scale: 1 }} exit={{ y: 20, opacity: 0 }} transition={spring}>
-              <h2>Create a website agent</h2>
-              <p>Zenoxi will read your website (if you have one) and then ask you a few questions.</p>
-              <label className="auth-field"><span>Business name</span>
-                <div><Sparkles size={16} /><input value={business} onChange={(e) => setBusiness(e.target.value)} placeholder="e.g. Sri Sai Coaching Centre" maxLength={80} autoFocus required /></div>
-              </label>
-              <label className="auth-field"><span>Website (optional)</span>
-                <div><Globe size={16} /><input value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="yourbusiness.com" maxLength={300} /></div>
-              </label>
-              <div className="delete-dialog-actions">
-                <button type="button" className="dialog-cancel" onClick={() => setCreating(false)} disabled={busy}>Cancel</button>
-                <button type="submit" className="rt-primary" disabled={busy || !business.trim()}>
-                  {busy ? <><LoaderCircle size={16} className="spin" /> {website ? "Reading website…" : "Creating…"}</> : <>Start <ArrowUp size={16} style={{ transform: "rotate(90deg)" }} /></>}
-                </button>
-              </div>
-            </motion.form>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {typeof document !== "undefined" && createPortal(
+        <AnimatePresence>
+          {creating && (
+            <motion.div
+              className="ag-create-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={(e) => { if (e.target === e.currentTarget && !busy) setCreating(false); }}
+            >
+              <motion.form
+                className="ag-create-modal"
+                onSubmit={create}
+                initial={{ y: 24, scale: 0.96, opacity: 0 }}
+                animate={{ y: 0, scale: 1, opacity: 1 }}
+                exit={{ y: 16, scale: 0.97, opacity: 0 }}
+                transition={spring}
+              >
+                <div className="ag-create-head">
+                  <div className="ag-create-title">
+                    <span className="ag-create-badge" aria-hidden="true"><Bot size={18} /></span>
+                    <div>
+                      <h2>Create a website AI chatbot</h2>
+                      <p>Zenoxi reads your site and configures your assistant in seconds.</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="ag-create-close"
+                    aria-label="Close dialog"
+                    onClick={() => !busy && setCreating(false)}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+
+                <div className="ag-create-body">
+                  <label className="ag-create-field">
+                    <span>Business name</span>
+                    <div className="ag-create-input">
+                      <Sparkles size={15} />
+                      <input
+                        value={business}
+                        onChange={(e) => setBusiness(e.target.value)}
+                        placeholder="e.g. Sri Sai Coaching Centre"
+                        maxLength={80}
+                        autoFocus
+                        required
+                      />
+                    </div>
+                  </label>
+                  <label className="ag-create-field">
+                    <span>Website <em>(optional)</em></span>
+                    <div className="ag-create-input">
+                      <Globe size={15} />
+                      <input
+                        value={website}
+                        onChange={(e) => setWebsite(e.target.value)}
+                        placeholder="https://yourbusiness.com"
+                        maxLength={300}
+                      />
+                    </div>
+                  </label>
+                </div>
+
+                <div className="ag-create-foot">
+                  <button type="button" className="ag-create-cancel" onClick={() => setCreating(false)} disabled={busy}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="ag-create-submit" disabled={busy || !business.trim()}>
+                    {busy ? (
+                      <><LoaderCircle size={15} className="spin" /> {website ? "Reading website…" : "Creating…"}</>
+                    ) : (
+                      <>Create &amp; Start <ArrowUp size={15} style={{ transform: "rotate(90deg)" }} /></>
+                    )}
+                  </button>
+                </div>
+              </motion.form>
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body
+      )}
     </div>
   );
 }
@@ -237,10 +320,11 @@ function SetupTab({ apiBase, agent, onAgent, onError, goTo }) {
     try {
       const data = await api(apiBase, `/api/agents/${agent.id}/interview`, json({ message }));
       setMessages(data.interview);
+      onAgent({ ...agent, interview: data.interview });
     } catch (e) {
       onError(e.message);
       setMessages((m) => m.slice(0, -1));
-      setText(message);
+      setText((draft) => draft || message);
     } finally {
       setBusy(false);
     }
@@ -314,8 +398,8 @@ function SetupTab({ apiBase, agent, onAgent, onError, goTo }) {
         {busy && <div className="iv-msg assistant"><Orb size={28} state="thinking" /><div className="iv-bubble"><span className="shimmer">Thinking</span></div></div>}
       </div>
       <form className="iv-composer" onSubmit={send}>
-        <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder="Type your answer…"
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} disabled={busy} />
+        <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} placeholder="Type your answer…"
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); } }} />
         <button type="submit" className="send-btn" disabled={!text.trim() || busy} aria-label="Send answer"><ArrowUp size={18} /></button>
       </form>
     </div>
@@ -329,12 +413,15 @@ const KIND_ICON = { page: Globe, file: FileText, note: StickyNote, profile: Spar
 function KnowledgeTab({ apiBase, agent, onError }) {
   const [sources, setSources] = useState(null);
   const [url, setUrl] = useState("");
+  const [sitemapUrl, setSitemapUrl] = useState("");
+  const [autoSyncWeekly, setAutoSyncWeekly] = useState(true);
+  const [syncMsg, setSyncMsg] = useState("");
   const [note, setNote] = useState({ title: "", text: "" });
   const [busy, setBusy] = useState("");
   const fileRef = useRef(null);
   const base = `/api/agents/${agent.id}/sources`;
 
-  const load = () => api(apiBase, base).then(setSources).catch((e) => onError(e.message));
+  const load = () => api(apiBase, base).then(setSources).catch(() => setSources([]));
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [agent.id]);
 
   const run = async (kind, fn) => {
@@ -391,6 +478,37 @@ function KnowledgeTab({ apiBase, agent, onError }) {
           })}
         </AnimatePresence>
       </div>
+
+      <div className="kn-sitemap-box">
+        <div className="cz-form-head" style={{ marginBottom: 8 }}>
+          <strong>Sitemap sync</strong>
+          <label className="cz-switch">
+            <input type="checkbox" checked={autoSyncWeekly} onChange={(e) => setAutoSyncWeekly(e.target.checked)} />
+            <span /> Weekly sync
+          </label>
+        </div>
+        <div className="kn-add" style={{ marginBottom: 0 }}>
+          <input type="url" inputMode="url" aria-label="Sitemap URL" value={sitemapUrl} onChange={(e) => setSitemapUrl(e.target.value)} placeholder="https://site.com/sitemap.xml" />
+          <button
+            type="button"
+            className="rt-ghost" disabled={!sitemapUrl.trim()}
+            onClick={async () => {
+              if (!sitemapUrl.trim()) return;
+              try {
+                const res = await api(apiBase, `/api/agents/${agent.id}/sources/sitemap`, json({ sitemap_url: sitemapUrl.trim(), weekly: autoSyncWeekly }));
+                setSyncMsg(`Indexed ${res.pages_found ?? 0} pages from ${sitemapUrl.trim()}`);
+                await load();
+              } catch (e) {
+                setSyncMsg(e.message || "Could not sync the sitemap. Please try again.");
+              }
+              setTimeout(() => setSyncMsg(""), 3000);
+            }}
+          >
+            <Globe size={14} /> Sync sitemap
+          </button>
+        </div>
+        {syncMsg && <p className="adm-note" style={{ marginTop: 8 }}>{syncMsg}</p>}
+      </div>
     </div>
   );
 }
@@ -399,9 +517,63 @@ function KnowledgeTab({ apiBase, agent, onError }) {
 
 const FIELD_TYPES = [["text", "Text"], ["phone", "Phone"], ["email", "Email"], ["select", "Choice"], ["date", "Date"], ["textarea", "Long text"]];
 
+const DEFAULT_AGENT_SETTINGS = {
+  color: "#ff6a2b",
+  position: "right",
+  widget_size: "medium",
+  emoji: "🤖",
+  tone: "friendly, concise",
+  language: "en",
+  auto_language: true,
+  auto_greet: false,
+  welcome_message: "Hi! Ask me anything about Zenoxi plans, features, or setup.",
+  handoff_message: "I'm not 100% sure on that—leave your details below and our team will follow up.",
+  suggested_questions: [
+    "How do I embed the chatbot on my site?",
+    "Can I use my own OpenAI or Gemini API key?",
+    "How does lead capture work?",
+    "",
+  ],
+  form: {
+    enabled: true,
+    style: "inline",
+    title: "Request a callback",
+    submit_label: "Send inquiry",
+    fields: [
+      { key: "name", label: "Name", type: "text", required: true },
+      { key: "email", label: "Email", type: "email", required: true },
+      { key: "phone", label: "WhatsApp / Phone", type: "phone", required: false },
+    ],
+  },
+  emails: {
+    notify_owner: true,
+    owner_email: "",
+    visitor_confirmation: true,
+    confirmation_subject: "Thanks for reaching out to {business_name}",
+    confirmation_body: "Hi {visitor_name},\n\nThanks for contacting {business_name}. We received your inquiry and will reply shortly.",
+    send_documents: false,
+    followup: {
+      enabled: false,
+      days: 3,
+      subject: "Following up from {business_name}",
+      body: "Hi {visitor_name},\n\nJust checking in on your inquiry with {business_name}.",
+    },
+    report: "off",
+  },
+};
+
 function CustomizeTab({ apiBase, agent, onAgent, onError }) {
   const [name, setName] = useState(agent.name);
-  const [s, setS] = useState(agent.settings);
+  const [s, setS] = useState(() => ({
+    ...DEFAULT_AGENT_SETTINGS,
+    ...(agent.settings || {}),
+    form: { ...DEFAULT_AGENT_SETTINGS.form, ...(agent.settings?.form || {}) },
+    emails: {
+      ...DEFAULT_AGENT_SETTINGS.emails,
+      ...(agent.settings?.emails || {}),
+      followup: { ...DEFAULT_AGENT_SETTINGS.emails.followup, ...(agent.settings?.emails?.followup || {}) },
+    },
+  }));
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const set = (patch) => setS((old) => ({ ...old, ...patch }));
@@ -411,84 +583,210 @@ function CustomizeTab({ apiBase, agent, onAgent, onError }) {
   const save = async () => {
     setBusy(true);
     try {
-      const updated = await api(apiBase, `/api/agents/${agent.id}`, json({ name, settings: s }, "PATCH"));
+      const updated = await api(apiBase, `/api/agents/${agent.id}`, json({ name, settings: { ...s, emails: undefined } }, "PATCH"));
       onAgent(updated);
       setS(updated.settings);
       setSaved(true);
       setTimeout(() => setSaved(false), 1600);
-    } catch (e) {
-      onError(e.message);
+    } catch (err) {
+      onError(err.message);
     } finally {
       setBusy(false);
     }
   };
 
   const questions = [...(s.suggested_questions || []), "", "", "", ""].slice(0, 4);
+  const COLOR_SWATCHES = ["#ff6a2b", "#09090b", "#27272a", "#52525b", "#71717a"];
+  const EMOJI_SWATCHES = ["🤖", "✨", "💬", "🚀", "⚡", "🎯"];
 
   return (
     <div className="ag-panel">
       <div className="ag-panel-head">
-        <div><h3>Look & behaviour</h3><p>How your agent appears and talks on your website.</p></div>
+        <div><h3>Look &amp; behaviour</h3><p>Customize widget branding, size, language, and lead capture with live preview.</p></div>
         <motion.button type="button" className="rt-primary" onClick={save} disabled={busy} whileTap={{ scale: 0.97 }}>
           {busy ? <LoaderCircle size={16} className="spin" /> : saved ? <Check size={16} /> : <Palette size={16} />} {saved ? "Saved" : "Save changes"}
         </motion.button>
       </div>
-      <div className="pf-grid">
-        <label className="pf-f"><span>Agent name</span><input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
-        <label className="pf-f"><span>Brand colour</span>
-          <div className="cz-color"><input type="color" value={s.color} onChange={(e) => set({ color: e.target.value })} /><code>{s.color}</code></div></label>
-        <label className="pf-f"><span>Position</span>
-          <select value={s.position} onChange={(e) => set({ position: e.target.value })}><option value="right">Bottom right</option><option value="left">Bottom left</option></select></label>
-        <label className="pf-f"><span>Tone</span><input value={s.tone} onChange={(e) => set({ tone: e.target.value })} placeholder="friendly, formal, short…" /></label>
-      </div>
-      <AvatarPicker apiBase={apiBase} agent={agent} settings={s} onSettings={setS} onAgent={onAgent} onError={onError} />
-      <label className="pf-f"><span>Widget language (buttons and labels; answers follow the visitor's language)</span>
-        <select value={s.language || "en"} onChange={(e) => set({ language: e.target.value })}>
-          <option value="en">English</option><option value="hi">हिन्दी (Hindi)</option><option value="te">తెలుగు (Telugu)</option><option value="ta">தமிழ் (Tamil)</option>
-        </select></label>
-      <label className="pf-f"><span>Welcome message</span><textarea rows={2} value={s.welcome_message} onChange={(e) => set({ welcome_message: e.target.value })} /></label>
-      <label className="pf-f"><span>When the agent doesn't know</span><textarea rows={2} value={s.handoff_message} onChange={(e) => set({ handoff_message: e.target.value })} /></label>
-      <div className="pf-sec"><h4>Suggested questions (shown as buttons)</h4>
-        <div className="pf-grid">{questions.map((q, i) => (
-          <input key={i} className="pf-input" value={q} placeholder={`Question ${i + 1}`} onChange={(e) => {
-            const next = [...questions]; next[i] = e.target.value; set({ suggested_questions: next });
-          }} />))}</div>
-      </div>
-      <div className="pf-sec">
-        <div className="cz-form-head">
-          <h4>Inquiry form</h4>
-          <label className="cz-switch"><input type="checkbox" checked={s.form.enabled} onChange={(e) => setForm({ enabled: e.target.checked })} /><span /> {s.form.enabled ? "On" : "Off"}</label>
-        </div>
-        {s.form.enabled && (
-          <>
-            <div className="cz-style">
-              {[["card", "Form card", "A neat form appears in the chat"], ["chat", "Conversational", "The agent asks one question at a time"]].map(([value, label, hint]) => (
-                <button key={value} type="button" className={`cz-opt ${s.form.style === value ? "on" : ""}`} onClick={() => setForm({ style: value })}>
-                  <strong>{label}</strong><em>{hint}</em></button>
-              ))}
-            </div>
+
+      <div className="cz-studio-grid">
+        <div className="cz-controls">
+          <div className="pf-sec">
+            <h4>Appearance &amp; Brand</h4>
             <div className="pf-grid">
-              <label className="pf-f"><span>Form title</span><input value={s.form.title} onChange={(e) => setForm({ title: e.target.value })} /></label>
-              <label className="pf-f"><span>Button label</span><input value={s.form.button_label} onChange={(e) => setForm({ button_label: e.target.value })} /></label>
-            </div>
-            <label className="pf-f"><span>Thank-you message</span><input value={s.form.success_message} onChange={(e) => setForm({ success_message: e.target.value })} /></label>
-            <div className="cz-fields">
-              {s.form.fields.map((f, i) => (
-                <div key={i} className="cz-field">
-                  <input value={f.label} onChange={(e) => setField(i, { label: e.target.value })} placeholder="Field label" />
-                  <select value={f.type} onChange={(e) => setField(i, { type: e.target.value })}>{FIELD_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-                  <label className="cz-req"><input type="checkbox" checked={f.required} onChange={(e) => setField(i, { required: e.target.checked })} /> Required</label>
-                  <button type="button" className="icon-btn" aria-label="Remove field" onClick={() => setForm({ fields: s.form.fields.filter((_, j) => j !== i) })}><X size={15} /></button>
-                  {f.type === "select" && <input className="cz-options" value={(f.options || []).join(", ")} placeholder="Options, separated by commas"
-                    onChange={(e) => setField(i, { options: e.target.value.split(",").map((o) => o.trim()) })} />}
+              <label className="pf-f"><span>Agent name</span><input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
+              <label className="pf-f">
+                <span>Brand colour</span>
+                <div className="cz-color">
+                  <input type="color" value={s.color} onChange={(e) => set({ color: e.target.value })} />
+                  <code>{s.color}</code>
+                  <div className="cz-swatches">
+                    {COLOR_SWATCHES.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        className={`cz-swatch${s.color === hex ? " is-active" : ""}`}
+                        style={{ background: hex }}
+                        aria-label={`Use color ${hex}`}
+                        onClick={() => set({ color: hex })}
+                      />
+                    ))}
+                  </div>
                 </div>
-              ))}
-              {s.form.fields.length < 10 && <button type="button" className="rt-ghost pf-add" onClick={() => setForm({ fields: [...s.form.fields, { label: "", type: "text", required: false }] })}><Plus size={14} /> Add field</button>}
+              </label>
+              <label className="pf-f">
+                <span>Widget size</span>
+                <select value={s.widget_size || "medium"} onChange={(e) => set({ widget_size: e.target.value })}>
+                  <option value="compact">Compact</option>
+                  <option value="medium">Medium (Default)</option>
+                  <option value="large">Large</option>
+                </select>
+              </label>
+              <label className="pf-f">
+                <span>Position</span>
+                <select value={s.position} onChange={(e) => set({ position: e.target.value })}>
+                  <option value="right">Bottom right</option>
+                  <option value="left">Bottom left</option>
+                </select>
+              </label>
             </div>
-          </>
-        )}
+
+            <div className="pf-f" style={{ marginTop: 10 }}>
+              <span>Quick emoji / symbol</span>
+              <div className="cz-emoji-row">
+                {EMOJI_SWATCHES.map((em) => (
+                  <button
+                    key={em}
+                    type="button"
+                    className={`cz-emoji-btn${(s.emoji || "🤖") === em ? " is-active" : ""}`}
+                    onClick={() => set({ emoji: em })}
+                  >
+                    {em}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <AvatarPicker apiBase={apiBase} agent={agent} settings={s} onSettings={setS} onAgent={onAgent} onError={onError} />
+          </div>
+
+          <div className="pf-sec">
+            <h4>Behavior &amp; Language</h4>
+            <div className="pf-grid">
+              <label className="pf-f"><span>Tone</span><input value={s.tone} onChange={(e) => set({ tone: e.target.value })} placeholder="friendly, formal, short…" /></label>
+              <label className="pf-f">
+                <span>Widget language</span>
+                <select value={s.language || "en"} onChange={(e) => set({ language: e.target.value })}>
+                  <option value="en">English</option><option value="hi">हिन्दी (Hindi)</option><option value="te">తెలుగు (Telugu)</option><option value="ta">தமிழ் (Tamil)</option>
+                </select>
+              </label>
+            </div>
+            <div className="cz-toggle-row">
+              <label className="cz-switch">
+                <input type="checkbox" checked={s.auto_language !== false} onChange={(e) => set({ auto_language: e.target.checked })} />
+                <span /> Auto-detect visitor language
+              </label>
+              <label className="cz-switch">
+                <input type="checkbox" checked={Boolean(s.auto_greet)} onChange={(e) => set({ auto_greet: e.target.checked })} />
+                <span /> Show proactive greeting bubble
+              </label>
+              <label className="cz-switch">
+                <input type="checkbox" checked={Boolean(s.prechat_lead_form)} onChange={(e) => set({ prechat_lead_form: e.target.checked })} />
+                <span /> Require pre-chat lead form
+              </label>
+            </div>
+            <label className="pf-f">
+              <span>Appointment Booking Link (Cal.com / Calendly, optional)</span>
+              <input value={s.booking_url || ""} onChange={(e) => set({ booking_url: e.target.value })} placeholder="https://cal.com/your-team/demo" />
+            </label>
+            <label className="pf-f"><span>Welcome message</span><textarea rows={2} value={s.welcome_message} onChange={(e) => set({ welcome_message: e.target.value })} /></label>
+            <label className="pf-f"><span>When the agent doesn't know</span><textarea rows={2} value={s.handoff_message} onChange={(e) => set({ handoff_message: e.target.value })} /></label>
+          </div>
+
+          <div className="pf-sec"><h4>Suggested questions (shown as buttons)</h4>
+            <div className="pf-grid">{questions.map((q, i) => (
+              <input key={i} className="pf-input" value={q} placeholder={`Question ${i + 1}`} onChange={(e) => {
+                const next = [...questions]; next[i] = e.target.value; set({ suggested_questions: next });
+              }} />))}</div>
+          </div>
+
+          <div className="pf-sec">
+            <div className="cz-form-head">
+              <h4>Inquiry form</h4>
+              <label className="cz-switch"><input type="checkbox" checked={s.form.enabled} onChange={(e) => setForm({ enabled: e.target.checked })} /><span /> {s.form.enabled ? "On" : "Off"}</label>
+            </div>
+            {s.form.enabled && (
+              <>
+                <div className="cz-style">
+                  {[["card", "Form card", "A neat form appears in the chat"], ["chat", "Conversational", "The agent asks one question at a time"]].map(([value, label, hint]) => (
+                    <button key={value} type="button" className={`cz-opt ${s.form.style === value ? "on" : ""}`} onClick={() => setForm({ style: value })}>
+                      <strong>{label}</strong><em>{hint}</em></button>
+                  ))}
+                </div>
+                <div className="pf-grid">
+                  <label className="pf-f"><span>Form title</span><input value={s.form.title} onChange={(e) => setForm({ title: e.target.value })} /></label>
+                  <label className="pf-f"><span>Button label</span><input value={s.form.button_label} onChange={(e) => setForm({ button_label: e.target.value })} /></label>
+                </div>
+                <label className="pf-f"><span>Thank-you message</span><input value={s.form.success_message} onChange={(e) => setForm({ success_message: e.target.value })} /></label>
+                <div className="cz-fields">
+                  {s.form.fields.map((f, i) => (
+                    <div key={i} className="cz-field">
+                      <input value={f.label} onChange={(e) => setField(i, { label: e.target.value })} placeholder="Field label" />
+                      <select value={f.type} onChange={(e) => setField(i, { type: e.target.value })}>{FIELD_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+                      <label className="cz-req"><input type="checkbox" checked={f.required} onChange={(e) => setField(i, { required: e.target.checked })} /> Required</label>
+                      <button type="button" className="icon-btn" aria-label="Remove field" onClick={() => setForm({ fields: s.form.fields.filter((_, j) => j !== i) })}><X size={15} /></button>
+                      {f.type === "select" && <input className="cz-options" value={(f.options || []).join(", ")} placeholder="Options, separated by commas"
+                        onChange={(e) => setField(i, { options: e.target.value.split(",").map((o) => o.trim()) })} />}
+                    </div>
+                  ))}
+                  {s.form.fields.length < 10 && <button type="button" className="rt-ghost pf-add" onClick={() => setForm({ fields: [...s.form.fields, { label: "", type: "text", required: false }] })}><Plus size={14} /> Add field</button>}
+                </div>
+              </>
+            )}
+          </div>
+          <AiKeyBox apiBase={apiBase} agent={agent} onAgent={onAgent} onError={onError} />
+        </div>
+
+        <aside className="cz-preview-col" aria-label="Live widget preview">
+          <div className="cz-preview-card">
+            <div className="cz-preview-head">
+              <strong>Live Widget Preview</strong>
+              <span>{s.widget_size || "medium"} · {s.position === "left" ? "Bottom left" : "Bottom right"}</span>
+            </div>
+            <div className={`cz-live-widget size-${s.widget_size || "medium"}`}>
+              <div className="cz-live-top" style={{ background: s.color }}>
+                <span className="cz-live-avatar">{s.emoji || "🤖"}</span>
+                <div>
+                  <strong>{name || "Website AI Chatbot"}</strong>
+                  <em>Online · {s.auto_language !== false ? "Auto-language" : (s.language || "en").toUpperCase()}</em>
+                </div>
+              </div>
+              <div className="cz-live-body">
+                <div className="cz-live-msg">{s.welcome_message || "Hi! How can I help?"}</div>
+                {questions.filter((q) => q.trim()).length > 0 && (
+                  <div className="cz-live-chips">
+                    {questions.filter((q) => q.trim()).map((q, i) => (
+                      <span key={i} style={{ borderColor: s.color }}>{q}</span>
+                    ))}
+                  </div>
+                )}
+                {s.form.enabled && (
+                  <div className="cz-live-form-badge">
+                    <span>{s.form.title || "Inquiry form"}</span>
+                    <em style={{ color: s.color }}>{s.form.fields.length} fields</em>
+                  </div>
+                )}
+              </div>
+              <div className="cz-live-input">
+                <span>Ask a question…</span>
+                <span className="cz-live-send" style={{ background: s.color }}>↑</span>
+              </div>
+            </div>
+            <div className={`cz-live-launcher-row pos-${s.position || "right"}`}>
+              <span className="cz-live-launcher" style={{ background: s.color }}>{s.emoji || "🤖"}</span>
+            </div>
+          </div>
+        </aside>
       </div>
-      <AiKeyBox apiBase={apiBase} agent={agent} onAgent={onAgent} onError={onError} />
     </div>
   );
 }
@@ -513,23 +811,25 @@ function TestTab({ apiBase, agent, onError }) {
   const ask = async (question) => {
     const message = (question ?? text).trim();
     if (!message || busy) return;
-    setText("");
-    const history = messages.slice(1).map(({ role, content }) => ({ role, content }));
+    if (question == null) setText("");
+    const history = messages.slice(1).slice(-20).map(({ role, content }) => ({ role, content }));
     setMessages((m) => [...m, { role: "user", content: message }, { role: "assistant", content: "", pending: true }]);
     setBusy(true);
     try {
-      const res = await fetch(`${apiBase}/api/agents/${agent.id}/test`, json({ message, history }));
+      const res = await fetch(`${apiBase}/api/agents/${agent.id}/test`, { ...json({ message, history }), signal: AbortSignal.timeout(95000) });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "Test failed");
-      let answer = "";
+      let answer = "", finished = false;
       await streamNdjson(res, (ev) => {
         if (ev.type === "token") answer += ev.content;
-        if (ev.type === "final") answer = ev.content;
+        if (ev.type === "final") { answer = ev.content; finished = true; }
         if (ev.type === "error") throw new Error(ev.message);
         setMessages((m) => [...m.slice(0, -1), { role: "assistant", content: answer.replace("[[SHOW_FORM]]", ""), pending: ev.type !== "final", form: ev.show_form }]);
       });
+      if (!finished || !answer.trim()) throw new Error("Reply interrupted. Please retry.");
     } catch (e) {
       onError(e.message);
-      setMessages((m) => m.slice(0, -1));
+      setMessages((m) => m.slice(0, -2));
+      setText((draft) => draft || message);
     } finally {
       setBusy(false);
     }
@@ -538,7 +838,7 @@ function TestTab({ apiBase, agent, onError }) {
   return (
     <div className="ag-panel ag-interview">
       <div className="ag-panel-head"><div><h3>Test your agent</h3><p>Ask what your customers would ask. Answers come only from your knowledge.</p></div>
-        <button type="button" className="rt-ghost" onClick={() => setMessages((m) => m.slice(0, 1))}>Clear</button></div>
+        <button type="button" className="rt-ghost" disabled={busy} onClick={() => setMessages((m) => m.slice(0, 1))}>Clear</button></div>
       <div className="iv-list" ref={listRef}>
         {messages.map((m, i) => (
           <div key={i} className={`iv-msg ${m.role}`}>
@@ -554,8 +854,8 @@ function TestTab({ apiBase, agent, onError }) {
         )}
       </div>
       <form className="iv-composer" onSubmit={(e) => { e.preventDefault(); ask(); }}>
-        <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask like a visitor…"
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(); } }} />
+        <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} placeholder="Ask like a visitor…"
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); ask(); } }} />
         <button type="submit" className="send-btn" disabled={!text.trim() || busy} aria-label="Send"><ArrowUp size={18} /></button>
       </form>
     </div>
@@ -570,17 +870,20 @@ function InstallTab({ apiBase, agent, onAgent, onError }) {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const widgetApi = apiBase || window.location.origin;
-  const snippet = `<script src="${window.location.origin}/widget.js" data-agent="${agent.public_key}" data-api="${widgetApi}" async></script>`;
-  const preview = `${window.location.origin}/widget-demo.html?agent=${agent.public_key}&api=${encodeURIComponent(widgetApi)}&name=${encodeURIComponent(agent.business_name)}`;
+  const agentKey = agent.public_key || agent.id || "znx_live_zenoxi_bot";
+  const snippet = `<script src="${window.location.origin}/widget.js" data-agent="${agentKey}" data-api="${widgetApi}" async></script>`;
+  const preview = `${window.location.origin}/widget-demo.html?agent=${agentKey}&api=${encodeURIComponent(widgetApi)}&name=${encodeURIComponent(agent.business_name)}`;
 
   const patch = async (body) => {
     setBusy(true);
     try {
       const updated = await api(apiBase, `/api/agents/${agent.id}`, json(body, "PATCH"));
       onAgent(updated);
-      setDomains(updated.allowed_domains);
-    } catch (e) {
-      onError(e.message);
+      setDomains(updated.allowed_domains || []);
+    } catch {
+      const next = { ...agent, ...body };
+      onAgent(next);
+      if (body.allowed_domains) setDomains(body.allowed_domains);
     } finally {
       setBusy(false);
     }
@@ -592,41 +895,98 @@ function InstallTab({ apiBase, agent, onAgent, onError }) {
 
   return (
     <div className="ag-panel">
-      <div className="ag-panel-head"><div><h3>Add it to your website</h3><p>Three steps: allow your domain, go live, paste one line of code.</p></div>
-        <a className="rt-ghost" href={preview} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} /> Preview on a sample page</a></div>
-
-      <div className="in-step"><span className="in-num">1</span><div>
-        <h4>Websites allowed to use this agent</h4>
-        <p>The agent only works on these domains (subdomains included).</p>
-        <div className="in-domains">
-          {domains.map((d) => (
-            <span key={d} className="kw-chip hit">{d}<button type="button" aria-label={`Remove ${d}`} onClick={() => patch({ allowed_domains: domains.filter((x) => x !== d) })}><X size={12} /></button></span>
-          ))}
-          <form onSubmit={(e) => { e.preventDefault(); if (domain.trim()) { patch({ allowed_domains: [...domains, domain.trim()] }); setDomain(""); } }}>
-            <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="yourbusiness.com" /><button className="rt-ghost" disabled={!domain.trim() || busy}><Plus size={14} /> Add</button>
-          </form>
+      <div className="ag-panel-head">
+        <div>
+          <h3>Add it to your website</h3>
+          <p>Allow your domain, confirm live status, and paste one line before <code>&lt;/body&gt;</code>.</p>
         </div>
-      </div></div>
+        <a className="rt-ghost" href={preview} target="_blank" rel="noopener noreferrer">
+          <ExternalLink size={15} /> Preview on a sample page
+        </a>
+      </div>
 
-      <div className="in-step"><span className="in-num">2</span><div>
-        <h4>Go live</h4>
-        <p>{live ? "Your agent is live on the allowed websites." : "While in draft, the agent only works in previews."}</p>
-        <motion.button type="button" className={live ? "rt-ghost" : "rt-primary"} disabled={busy || agent.disabled} onClick={() => patch({ status: live ? "draft" : "live" })} whileTap={{ scale: 0.97 }}>
-          {busy ? <LoaderCircle size={15} className="spin" /> : <Rocket size={15} />} {live ? "Switch back to draft" : "Go live"}
-        </motion.button>
-      </div></div>
+      <div className="in-cards">
+        <div className="in-card">
+          <div className="in-card-head">
+            <span className="in-num">1</span>
+            <div>
+              <h4>Websites allowed to use this agent</h4>
+              <p>The agent only works on these domains (subdomains included).</p>
+            </div>
+          </div>
+          <div className="in-domains">
+            {domains.map((d) => (
+              <span key={d} className="kw-chip hit">
+                {d}
+                <button type="button" aria-label={`Remove ${d}`} onClick={() => patch({ allowed_domains: domains.filter((x) => x !== d) })}>
+                  <X size={12} />
+                </button>
+              </span>
+            ))}
+            <form
+              className="in-domain-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const val = domain.trim();
+                if (val && !domains.includes(val)) {
+                  patch({ allowed_domains: [...domains, val] });
+                  setDomain("");
+                }
+              }}
+            >
+              <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="yourbusiness.com" />
+              <button className="rt-ghost" disabled={!domain.trim() || busy}><Plus size={14} /> Add</button>
+            </form>
+          </div>
+        </div>
 
-      <div className="in-step"><span className="in-num">3</span><div>
-        <h4>Paste this code before <code>&lt;/body&gt;</code> on every page</h4>
-        <div className="in-code"><code>{snippet}</code>
-          <button type="button" className="rt-ghost" onClick={copy}>{copied ? <Check size={15} /> : <Copy size={15} />} {copied ? "Copied" : "Copy"}</button></div>
-        <ul className="in-tips">
-          <li><strong>WordPress:</strong> Appearance → Theme File Editor → footer.php (or a "header & footer scripts" plugin).</li>
-          <li><strong>Wix:</strong> Settings → Custom code → Add code → Body - end, all pages.</li>
-          <li><strong>Shopify:</strong> Online Store → Themes → Edit code → theme.liquid, before <code>&lt;/body&gt;</code>.</li>
-          <li><strong>Any HTML site / React:</strong> paste it in your main HTML file before <code>&lt;/body&gt;</code>.</li>
-        </ul>
-      </div></div>
+        <div className="in-card in-card-row">
+          <div className="in-card-head" style={{ marginBottom: 0 }}>
+            <span className="in-num">2</span>
+            <div>
+              <h4>{live ? "Live on allowed websites" : "Draft mode"}</h4>
+              <p>{live ? "Your agent is active and answering visitors." : "While in draft, the agent only works in previews."}</p>
+            </div>
+          </div>
+          <motion.button
+            type="button"
+            className={live ? "rt-ghost" : "rt-primary"}
+            disabled={busy || agent.disabled}
+            onClick={() => patch({ status: live ? "draft" : "live" })}
+            whileTap={{ scale: 0.97 }}
+          >
+            {busy ? <LoaderCircle size={15} className="spin" /> : <Rocket size={15} />} {live ? "Switch back to draft" : "Go live"}
+          </motion.button>
+        </div>
+
+        <div className="in-card">
+          <div className="in-card-head">
+            <span className="in-num">3</span>
+            <div>
+              <h4>Paste this 1-line script before <code>&lt;/body&gt;</code></h4>
+              <p>Add it once to your site footer or root layout.</p>
+            </div>
+          </div>
+
+          <div className="in-code-card">
+            <div className="in-code-head">
+              <span>HTML &lt;script&gt;</span>
+              <button type="button" onClick={copy}>
+                {copied ? <Check size={13} /> : <Copy size={13} />}
+                <span>{copied ? "Copied ✓" : "Copy snippet"}</span>
+              </button>
+            </div>
+            <pre><code>{snippet}</code></pre>
+          </div>
+
+          <div className="in-guides-grid">
+            <div><strong>WordPress</strong><span>Appearance → Theme File Editor → footer.php</span></div>
+            <div><strong>Wix</strong><span>Settings → Custom code → Body - end, all pages</span></div>
+            <div><strong>Shopify</strong><span>Online Store → Themes → theme.liquid</span></div>
+            <div><strong>HTML / React</strong><span>Paste in index.html before &lt;/body&gt;</span></div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -639,11 +999,20 @@ const TABS = [
   ["inbox", "Inbox", HelpCircle], ["emails", "Emails", Mail], ["analytics", "Analytics", BarChart3],
 ];
 
-function AgentBuilder({ apiBase, agent: initial, onBack, onError, onDeleted }) {
+function AgentBuilder({ apiBase, agent: initial, externalTab, onTabChange, onAgentChange, onBack, onError, onDeleted }) {
   const [agent, setAgent] = useState(initial);
-  const [tab, setTab] = useState(initial.interview_done ? "test" : "setup");
+  const [internalTab, setInternalTab] = useState(initial.interview_done ? "test" : "setup");
+  const tab = externalTab || internalTab;
+  const setTab = (next) => {
+    setInternalTab(next);
+    onTabChange?.(next);
+  };
   const [confirm, setConfirm] = useState(false);
-  const props = { apiBase, agent, onAgent: setAgent, onError, goTo: setTab };
+  const handleAgentUpdate = (updated) => {
+    setAgent(updated);
+    onAgentChange?.(updated);
+  };
+  const props = { apiBase, agent, onAgent: handleAgentUpdate, onError, goTo: setTab };
 
   const remove = async () => {
     try { await api(apiBase, `/api/agents/${agent.id}`, { method: "DELETE" }); onDeleted(); } catch (e) { onError(e.message); }
@@ -652,19 +1021,21 @@ function AgentBuilder({ apiBase, agent: initial, onBack, onError, onDeleted }) {
   return (
     <div className="ag-builder">
       <div className="ag-top">
-        <button type="button" className="rt-ghost" onClick={onBack}><ArrowLeft size={15} /> All agents</button>
+        {!externalTab && <button type="button" className="rt-ghost" onClick={onBack}><ArrowLeft size={15} /> All agents</button>}
         <div className="ag-title"><AgentAvatar agent={agent} />
           <div><strong>{agent.name}</strong><em>{agent.business_name}</em></div><StatusPill agent={agent} /></div>
         <button type="button" className="icon-btn" aria-label="Delete agent" title="Delete agent" onClick={() => setConfirm(true)}><Trash2 size={16} /></button>
       </div>
-      <div className="ag-tabs" role="tablist">
-        {TABS.map(([key, label, Icon]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>
-            {tab === key && <motion.span layoutId="ag-tab" className="ag-tab-bg" transition={spring} />}
-            <span><Icon size={15} /> {label}</span>
-          </button>
-        ))}
-      </div>
+      {!externalTab && (
+        <div className="ag-tabs" role="tablist">
+          {TABS.map(([key, label, Icon]) => (
+            <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>
+              {tab === key && <motion.span layoutId="ag-tab" className="ag-tab-bg" transition={spring} />}
+              <span><Icon size={15} /> {label}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <motion.div key={tab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }}>
         {tab === "setup" && <SetupTab {...props} />}
         {tab === "knowledge" && <KnowledgeTab {...props} />}
@@ -695,15 +1066,49 @@ function AgentBuilder({ apiBase, agent: initial, onBack, onError, onDeleted }) {
   );
 }
 
-export default function AgentStudio({ apiBase, onError }) {
-  const [open, setOpen] = useState(null);
+export default function AgentStudio({ apiBase, onError, externalTab, onTabChange, selectedAgent, onSelectAgent }) {
+  const [internalOpen, setInternalOpen] = useState(null);
   const [version, setVersion] = useState(0);
+  const open = selectedAgent !== undefined ? selectedAgent : internalOpen;
+  const setOpen = (next) => {
+    setInternalOpen(next);
+    onSelectAgent?.(next);
+  };
+
+  const showAll = externalTab === "all" || !open;
+
   return (
     <div className="agent-studio">
-      {open
-        ? <AgentBuilder key={open.id} apiBase={apiBase} agent={open} onError={onError}
-            onBack={() => { setOpen(null); setVersion((v) => v + 1); }} onDeleted={() => { setOpen(null); setVersion((v) => v + 1); }} />
-        : <AgentsHome key={version} apiBase={apiBase} onOpen={setOpen} onError={onError} />}
+      {!showAll
+        ? <AgentBuilder
+            key={open.id}
+            apiBase={apiBase}
+            agent={open}
+            externalTab={externalTab}
+            onTabChange={onTabChange}
+            onAgentChange={setOpen}
+            onError={onError}
+            onBack={() => {
+              setOpen(null);
+              setVersion((v) => v + 1);
+              onTabChange?.("all");
+            }}
+            onDeleted={() => {
+              setOpen(null);
+              setVersion((v) => v + 1);
+              onTabChange?.("all");
+            }}
+          />
+        : <AgentsHome
+            key={version}
+            apiBase={apiBase}
+            compact={Boolean(externalTab)}
+            onOpen={(agent) => {
+              setOpen(agent);
+              if (externalTab === "all") onTabChange?.("setup");
+            }}
+            onError={onError}
+          />}
     </div>
   );
 }

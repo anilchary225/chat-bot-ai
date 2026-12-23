@@ -1,13 +1,14 @@
 # Configuration
 
 All settings come from environment variables. Locally they're read from `backend/.env` and `frontend/.env` (copy
-the `.env.example` files). In production set them in **Render → Environment** (backend) and
-**Vercel → Settings → Environment Variables** (frontend).
+the `.env.example` files). In production set backend values separately in **EC2** and **Render**; set frontend and
+server-side proxy values in **Vercel → Settings → Environment Variables**. EC2 is the primary backend and Render is
+the retained backup.
 
 > Never commit `.env` files or put secrets in the frontend. Everything starting with `VITE_` is bundled into public
 > JavaScript.
 
-## Backend (`backend/.env`, Render)
+## Backend (`backend/.env`, EC2 and Render)
 
 ### Core
 
@@ -20,6 +21,8 @@ the `.env.example` files). In production set them in **Render → Environment** 
 | `OPENROUTER_API_KEY_3` | | | Optional third OpenRouter key, tried after the first two. |
 | `OPENROUTER_MODEL` | | `openrouter/free` | Model ID; the default picks an available free model. |
 | `OPENROUTER_BASE_URL` | | `https://openrouter.ai/api/v1` | OpenAI-compatible API base. |
+| `BEDROCK_MODEL_ID` | | empty | Optional Bedrock model or inference profile ID. When set on EC2, the AWS SDK uses the attached instance role; do not add static AWS keys. |
+| `AWS_REGION` | | | AWS region for Bedrock, for example `ap-southeast-2`. |
 | `FRONTEND_ORIGIN` | ✅ prod | `http://localhost:5173` | Extra allowed CORS origin, e.g. `https://zenoxi.vercel.app`. |
 | `PUBLIC_FRONTEND_URL` | ✅ prod | `https://zenoxi.vercel.app` | Website address used in `/web` links and emails. |
 
@@ -58,9 +61,16 @@ With no email option set, codes are written to the server log (development only)
 | `AGENT_DAILY_MESSAGES` | `100` | Maximum visitor messages per agent per day, protecting the shared AI quota. |
 | `AGENT_DAILY_MESSAGES_OWN_KEY` | `2000` | The daily limit for agents whose owner added their own OpenRouter key. |
 | `AGENT_DAILY_EMAILS` | `50` | Maximum emails per agent per day (owner alerts, visitor confirmations, follow-ups, reports). |
-| `PUBLIC_API_URL` | Render URL | This API's public address, used for unsubscribe links in emails. |
+| `PUBLIC_API_URL` | Render URL | This API's public address, used for unsubscribe links in emails; set to the active public backend on each host. |
 | `CRON_SECRET` | | Optional. Lets an external scheduler call `POST /api/cron/run` with header `X-Cron-Secret` (setup: [Deployment](DEPLOYMENT.md#5c-scheduled-jobs-lead-reports-and-follow-ups)). |
 | `BACKGROUND_JOBS` | `true` | Runs reports and follow-ups inside the server every 30 minutes. A MongoDB lock makes each run happen once, even with several copies. |
+| `API_PROXY_SECRET` | | Shared secret used to verify signed requests from the Vercel proxy. Configure the same value in Vercel and the backend. |
+| `REQUIRE_SIGNED_API_PROXY` | `false` | Require Vercel proxy signatures on the EC2 primary. Leave disabled on Render if direct backup clients still need to work. |
+| `ALLOW_DIRECT_UPLOADS` | `false` | Enables the authenticated large-file upload route for the configured direct upload origin. Use only with the supplied Nginx settings and loopback-bound Uvicorn. |
+| `AWS_FREE_TIER_LIVE` | `false` | Enables live read-only AWS Free Tier usage in the admin view when an appropriately restricted AWS role is attached. |
+| `AWS_FREE_TIER_TOTAL_CREDITS_USD` | | Credit total used for estimate display; include any promotional credits only when verified in Billing. |
+| `AWS_FREE_TIER_SNAPSHOT_REMAINING_USD` | | Optional manual remaining-credit snapshot for accounts without live billing data. |
+| `AWS_FREE_TIER_END_AT` | | Optional credit expiration timestamp. |
 
 Owners' own OpenRouter keys are encrypted (Fernet) with a key derived from `AUTH_SECRET`. **Changing `AUTH_SECRET`
 signs everyone out and makes saved owner keys unreadable** (owners must re-enter them).
@@ -97,8 +107,18 @@ In `/api/channels`, WhatsApp shows as enabled when the access token, phone numbe
 
 | Variable | Required | Description |
 |---|---|---|
-| `VITE_API_URL` | ✅ | Backend URL, e.g. `https://chat-bot-ai-ouc2.onrender.com` (local: `http://127.0.0.1:8000`). In production builds it falls back to the Render URL when unset. |
+| `VITE_API_URL` | | Local backend URL, usually `http://127.0.0.1:8000`. Leave unset in production so requests use Vercel's same-origin API proxy. |
 | `VITE_GOOGLE_CLIENT_ID` | | Same value as the backend's `GOOGLE_CLIENT_ID`. Without it the Google button is hidden. |
+| `VITE_EC2_UPLOAD_ORIGIN` | | EC2 HTTPS origin used for authenticated large uploads that exceed Vercel Hobby's request-body limit. |
+| `VITE_RENDER_UPLOAD_ORIGIN` | | Optional Render HTTPS origin for direct large uploads when using the Render backup. |
+
+Vercel server-side variables (never prefix these with `VITE_`):
+
+| Variable | Description |
+|---|---|
+| `EC2_API_ORIGIN` | Primary EC2 HTTPS API origin without `/api`. |
+| `RENDER_API_ORIGIN` | Render backup HTTPS API origin without `/api`. |
+| `API_PROXY_SECRET` | Same proxy-signing secret configured on the backend. |
 
 Vite reads these **at build time**: after changing them on Vercel, redeploy.
 
@@ -109,6 +129,10 @@ they never live in Git.
 
 ## Zenoxi landing assistant
 
-The public landing pages use the built-in **Zenoxi Assistant**. It shares the Website Agents rate limits and model configuration. Its public knowledge is maintained in `backend/app/site_assistant_knowledge.md`; update that guide and deploy the backend when public features or policies change. Use visitor-facing information only.
+The public landing pages use the built-in **Zenoxi Assistant**. It shares the Website Agents rate limits and model configuration. Its public knowledge is maintained in `backend/app/site_assistant_knowledge.md`; update that guide and deploy the backend when public features or policies change. Use visitor-facing information only. Anonymous site visit and successful-resume counts are stored in `site_events`; these are aggregate event totals, not unique visitors.
 
 Set `SITE_ASSISTANT_ENABLED=false` to turn it off. The widget accepts requests from the configured frontend origins and does not offer an inquiry form.
+
+### Account model encryption
+
+Set a stable private `MODEL_ENCRYPTION_SECRET` of at least 32 characters on every backend sharing the database. If omitted, account keys use `AUTH_SECRET` with the same minimum length. Changing the effective secret requires migrating encrypted records or having users enter their keys again. Keep the separate per-agent OpenRouter encryption secret (`AUTH_SECRET`) stable as well.

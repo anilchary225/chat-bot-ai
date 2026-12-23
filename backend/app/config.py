@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     instagram_app_secret: str | None = None
     instagram_username: str | None = None
     instagram_account_id: str | None = None
+    model_encryption_secret: str | None = None
     auth_secret: str | None = None
     google_client_id: str | None = None
     admin_emails: str | None = None

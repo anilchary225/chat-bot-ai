@@ -38,7 +38,9 @@ LEAD_STATUSES = ("new", "contacted", "interested", "won", "lost")
 
 def _fernet():
     from cryptography.fernet import Fernet
-    secret = (settings.auth_secret or "zenoxi-dev-secret").encode()
+    if not settings.auth_secret or len(settings.auth_secret.strip()) < 32:
+        raise HTTPException(503, "Agent key storage requires a strong AUTH_SECRET.")
+    secret = settings.auth_secret.encode()
     return Fernet(base64.urlsafe_b64encode(hashlib.sha256(b"agent-keys:" + secret).digest()))
 
 
@@ -52,8 +54,7 @@ def decrypt_key(token: str | None) -> str | None:
     try:
         return _fernet().decrypt(token.encode()).decode()
     except Exception:
-        logger.warning("Couldn't decrypt an agent AI key (AUTH_SECRET changed?)")
-        return None
+        raise HTTPException(503, "Could not read the saved agent key.") from None
 
 
 def unsubscribe_token(lead_id) -> str:
@@ -167,10 +168,12 @@ async def summarize_conversation(agent: dict, conversation_id) -> str:
     transcript = "\n".join(f"{'Visitor' if m['role'] == 'user' else 'Assistant'}: {m['content'][:400]}" for m in msgs)[-5000:]
     from .agents import agent_api_key
     try:
-        summary = await openrouter.complete_chat([
-            {"role": "system", "content": "Summarize what this website visitor wants in one or two short sentences for "
-                                          "a sales follow-up (interest, budget, timing, questions). No preamble."},
-            {"role": "user", "content": transcript}], temperature=0.2, max_tokens=120, api_key=agent_api_key(agent))
+        from .model_configs import agent_model
+        async with agent_model(agent):
+            summary = await openrouter.complete_chat([
+                {"role": "system", "content": "Summarize what this website visitor wants in one or two short sentences for "
+                                              "a sales follow-up (interest, budget, timing, questions). No preamble."},
+                {"role": "user", "content": transcript}], temperature=0.2, max_tokens=120, api_key=agent_api_key(agent))
         return summary.strip()[:400]
     except Exception as exc:
         logger.warning("Lead summary failed provider=openrouter error_type=%s", type(exc).__name__)
@@ -581,6 +584,16 @@ async def _run_due_jobs() -> dict:
         if agent.get("disabled"):
             continue
         emails = (agent.get("settings") or {}).get("emails") or {}
+        config = agent.get("settings") or {}
+        last_sync = aware(agent.get("last_sitemap_at"))
+        if config.get("sitemap_weekly") and config.get("sitemap_url") and last_sync and now() - last_sync >= timedelta(days=7):
+            from .agents import import_sitemap
+            if (await db.agents.update_one({"_id": agent["_id"], "last_sitemap_at": agent["last_sitemap_at"]},
+                                            {"$set": {"last_sitemap_at": now()}})).modified_count:
+                try:
+                    await import_sitemap(agent, config["sitemap_url"], True)
+                except Exception:
+                    logger.warning("Scheduled sitemap update failed for %s", agent["_id"])
         period = {"daily": 1, "weekly": 7}.get(emails.get("report"))
         last = aware(agent.get("last_report_at")) or aware(agent.get("created_at"))
         if period and now() - last >= timedelta(days=period):

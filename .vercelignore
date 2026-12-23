@@ -1,0 +1,12 @@
+# Direct Vercel releases must not upload local credentials or private artifacts.
+.env.local
+frontend/.env
+frontend/.env.local
+frontend/.env.*.local
+output/**
+remotion-reel/**
+
+# The resume feature release does not include the standalone Instagram reel.
+frontend/public/reel.html
+frontend/public/zenoxi-reel.mp4
+frontend/public/zenoxi-kinetic-reel.mp4

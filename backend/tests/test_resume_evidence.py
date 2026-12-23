@@ -25,6 +25,14 @@ Example Studio
 
 
 class ResumeEvidenceTests(unittest.TestCase):
+    def test_job_description_extracts_named_skills_but_not_ordinary_phrases(self):
+        requirements = resume.job_requirements(
+            "Must-have skills: Kafka, Tableau, system design, Agile.\n"
+            "Responsibilities: communicate with teams and solve problems."
+        )
+        found = {option for item in requirements for option in item["options"]}
+        self.assertEqual(found, {"Kafka", "Tableau", "System Design", "Agile"})
+
     def test_target_projection_counts_database_alternatives_once(self):
         job = "Must have skills: Python\nMust have skills: MySQL or PostgreSQL\nMust have skills: Testing"
         source = """Sample Candidate

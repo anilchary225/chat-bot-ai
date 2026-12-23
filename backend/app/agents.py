@@ -11,6 +11,7 @@ Routers
   admin endpoints live in admin.py (/api/admin/...)
 """
 import asyncio
+from .model_configs import agent_model, model_user
 import json
 import logging
 import re
@@ -212,9 +213,12 @@ def clean_settings(new: dict, current: dict) -> dict:
     base = default_settings("Assistant", "Business")
     for key in ("avatar", "language", "emails"):
         out.setdefault(key, base[key])
-    for key in ("welcome_message", "handoff_message", "tone"):
+    for key in ("welcome_message", "handoff_message", "tone", "booking_url", "sitemap_url"):
         if isinstance(new.get(key), str):
             out[key] = new[key].strip()[:400]
+    for bkey in ("prechat_lead_form", "sitemap_weekly", "auto_greet", "auto_language"):
+        if isinstance(new.get(bkey), bool):
+            out[bkey] = new[bkey]
     if isinstance(new.get("color"), str) and re.fullmatch(r"#[0-9a-fA-F]{6}", new["color"]):
         out["color"] = new["color"]
     if new.get("position") in ("left", "right"):
@@ -240,10 +244,14 @@ def clean_settings(new: dict, current: dict) -> dict:
                 e[key] = emails[key]
         if isinstance(emails.get("owner_email"), str):
             addr = emails["owner_email"].strip()
-            e["owner_email"] = addr if (not addr or re.fullmatch(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", addr)) else e.get("owner_email", "")
+            if addr and (len(addr) > 254 or not EMAIL_RE.fullmatch(addr)):
+                raise HTTPException(422, "Enter a valid alert email or clear it to use your account email.")
+            e["owner_email"] = addr
         for key, limit in (("confirmation_subject", 160), ("confirmation_body", 3000)):
             if isinstance(emails.get(key), str) and emails[key].strip():
                 e[key] = emails[key].strip()[:limit]
+        if isinstance(emails.get("webhook_url"), str):
+            e["webhook_url"] = emails["webhook_url"].strip()[:500]
         if emails.get("report") in REPORT_OPTIONS:
             e["report"] = emails["report"]
         fu = emails.get("followup")
@@ -512,7 +520,7 @@ def answer_system_prompt(agent: dict, knowledge: str) -> str:
         "1. Answer ONLY from the KNOWLEDGE below. Do not use outside knowledge about this business, and never "
         "invent prices, availability, discounts, dates, policies or contact details.\n"
         f"2. If the answer isn't in the knowledge, say so honestly: \"{s.get('handoff_message', '')}\"\n"
-        "3. Keep replies short (2-5 sentences or a few bullets), clear and helpful. Use simple Markdown.\n"
+        "3. Answer once. A single sentence is enough. Preserve exact policy conditions. Never repeat a policy, discuss typos or narrate edits.\n"
         f"4. Tone: {s.get('tone') or p.get('tone') or 'friendly'}. Reply in the visitor's language (Telugu, Hindi, Tamil, or that language typed in English "
         "letters), translating the messages above when needed; keep prices, names and numbers exact. For Telugu, always write the Telugu language using Latin/English letters (Tenglish); do not use Telugu script unless the visitor explicitly asks for Telugu script.\n"
         f"5. Never say or promise: {never}.\n"
@@ -532,6 +540,29 @@ def agent_api_key(agent: dict) -> str | None:
     return decrypt_key(agent.get("ai_key_enc"))
 
 
+def policy_answer(agent: dict, message: str) -> str | None:
+    """Use the saved wording for a single, unambiguous policy lookup."""
+    query = re.sub(r"^(?:what(?: is|'s)|tell me about|show me) (?:your |the )?", "", message.lower().strip().rstrip("?!."))
+    policies = (agent.get("profile") or {}).get("policies") or []
+    matches = [p["text"].strip() for p in policies if p.get("text") and p.get("title")
+               and query == p["title"].strip().lower().rstrip(":")]
+    return matches[0] if len(matches) == 1 else None
+
+
+def clean_policy_reply(text: str) -> str:
+    seen = set()
+    result = []
+    for line in text.splitlines():
+        label, sep, _ = line.replace("*", "").partition(":")
+        key = label.strip(" -").casefold()
+        if sep and key.endswith("policy"):
+            if key in seen:
+                continue
+            seen.add(key)
+        result.append(line)
+    return "\n".join(result).strip()
+
+
 async def agent_reply_stream(agent: dict, message: str, history: list[dict], track_unknown: bool = False):
     """Yield NDJSON events for an answer: token..., then form (optional), then done/error."""
     from .agent_tokens import cached_answer, faq_answer, store_answer, terms
@@ -540,7 +571,7 @@ async def agent_reply_stream(agent: dict, message: str, history: list[dict], tra
     # Free paths first: an FAQ match or a cached answer costs no AI tokens. Short follow-ups in a running
     # conversation ("and java?") depend on context, so they always go to the model.
     if len(terms(message)) >= 2 or not history:
-        fast = faq_answer(agent, message) or await cached_answer(agent, message, now())
+        fast = policy_answer(agent, message) or faq_answer(agent, message) or (None if history else await cached_answer(agent, message, now()))
         if fast:
             await bump_usage(agent["_id"], "cached")
             yield {"type": "token", "content": fast}
@@ -559,13 +590,22 @@ async def agent_reply_stream(agent: dict, message: str, history: list[dict], tra
                  if m.get("role") in ("user", "assistant")]
     messages.append({"role": "user", "content": message})
     pieces = []
-    async for token in openrouter.stream_chat(messages, api_key=agent_api_key(agent), max_tokens=REPLY_MAX_TOKENS):
-        pieces.append(token)
-        yield {"type": "token", "content": token}
+    policy = bool(re.search(r"\b(?:polic(?:y|ies)|cancel\w*|refund\w*|returns?|dispatch)\b", message, re.I))
+    async with agent_model(agent):
+        async for token in openrouter.stream_chat(messages, api_key=agent_api_key(agent), max_tokens=REPLY_MAX_TOKENS, temperature=0.15):
+            pieces.append(token)
+            if not policy:
+                yield {"type": "token", "content": token}
     answer = "".join(pieces)
     unknown = UNKNOWN_MARKER in answer
     show_form = form_on and (FORM_MARKER in answer or unknown or bool(INTENT_RE.search(message)))
     clean = answer.replace(FORM_MARKER, "").replace(UNKNOWN_MARKER, "").strip()
+    if policy:
+        clean = clean_policy_reply(clean)
+    if not clean:
+        raise ValueError("Empty agent reply")
+    if policy:
+        yield {"type": "token", "content": clean}
     if unknown and track_unknown:
         from .agent_extras import record_unanswered
         await record_unanswered(agent, message)
@@ -687,7 +727,7 @@ async def website_excerpt(agent: dict, budget: int = 6000) -> str:
 
 
 @owner_router.post("/{agent_id}/interview")
-async def interview(agent_id: str, payload: InterviewMessage, user: dict = Depends(current_user)):
+async def interview(agent_id: str, payload: InterviewMessage, user: dict = Depends(model_user)):
     agent = await owned_agent(agent_id, user)
     history = agent.get("interview", []) + [{"role": "user", "content": payload.message.strip()}]
     agent["interview"] = history
@@ -704,7 +744,7 @@ async def interview(agent_id: str, payload: InterviewMessage, user: dict = Depen
 
 
 @owner_router.post("/{agent_id}/profile/generate")
-async def generate_profile(agent_id: str, user: dict = Depends(current_user)):
+async def generate_profile(agent_id: str, user: dict = Depends(model_user)):
     agent = await owned_agent(agent_id, user)
     excerpt = await website_excerpt(agent, 8000)
     last_error = None
@@ -844,6 +884,129 @@ async def test_agent(agent_id: str, payload: TestMessage, user: dict = Depends(c
 async def list_leads(agent_id: str, user: dict = Depends(current_user)):
     agent = await owned_agent(agent_id, user)
     return [serialize_lead(l) async for l in get_db().agent_leads.find({"agent_id": agent["_id"]}).sort("created_at", -1).limit(500)]
+
+
+class SitemapSyncRequest(BaseModel):
+    sitemap_url: str = Field(min_length=4, max_length=500)
+    weekly: bool = True
+
+
+@owner_router.post("/{agent_id}/sources/sitemap")
+async def sync_sitemap(agent_id: str, payload: SitemapSyncRequest, user: dict = Depends(current_user)):
+    agent = await owned_agent(agent_id, user)
+    return await import_sitemap(agent, payload.sitemap_url, payload.weekly)
+
+
+async def public_endpoint(url):
+    from urllib.parse import urlsplit
+    from .webreader import _host_is_public
+    parsed = urlsplit(url)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+            or parsed.port not in (None, 443) or "\\" in url
+            or not await asyncio.to_thread(_host_is_public, parsed.hostname)):
+        raise HTTPException(422, "Use a public HTTPS address.")
+    return parsed.hostname
+
+
+async def import_sitemap(agent, url, weekly):
+    import httpx
+    from urllib.parse import urlsplit
+    from xml.etree import ElementTree
+    url = url.strip()
+    host = await public_endpoint(url)
+    try:
+        async with httpx.AsyncClient(timeout=8) as client, client.stream("GET", url) as response:
+            response.raise_for_status()
+            data = bytearray()
+            async for chunk in response.aiter_bytes():
+                data.extend(chunk)
+                if len(data) > 2_000_000:
+                    raise HTTPException(422, "Choose a smaller sitemap.")
+        if b"<!DOCTYPE" in data.upper():
+            raise ValueError()
+        root = ElementTree.fromstring(data)
+        urls = list(dict.fromkeys(el.text.strip() for el in root.findall("{*}url/{*}loc")
+                                  if el.text and urlsplit(el.text.strip()).hostname == host))[:10]
+    except (httpx.HTTPError, ElementTree.ParseError, ValueError):
+        raise HTTPException(422, "Could not read the sitemap. Use a direct XML sitemap URL.")
+    db = get_db()
+    count = 0
+    for link in urls:
+        try:
+            async with asyncio.timeout(6):
+                page = (await read_website(link, max_pages=1))[0]
+        except (WebReadError, TimeoutError, IndexError, httpx.HTTPError):
+            continue
+        query = {"agent_id": agent["_id"], "source": page["url"]}
+        if not await db.agent_sources.find_one(query):
+            await _check_source_room(agent)
+        await db.agent_sources.update_one(query, {"$set": {"kind":"page", "title":page["title"],
+            "text":page["text"], "created_at":now()}}, upsert=True)
+        count += 1
+    if not count:
+        raise HTTPException(422, "No readable pages found in this sitemap.")
+    await _knowledge_changed(agent)
+    await db.agents.update_one({"_id": agent["_id"]}, {"$set": {
+        "settings.sitemap_url": url, "settings.sitemap_weekly": weekly, "last_sitemap_at": now()}})
+    return {"ok": True, "pages_found": count}
+
+
+class LeadReplyRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+
+
+@owner_router.post("/{agent_id}/leads/{lead_id}/reply")
+async def reply_to_lead(agent_id: str, lead_id: str, payload: LeadReplyRequest, user: dict = Depends(current_user)):
+    agent = await owned_agent(agent_id, user)
+    lid = oid(lead_id)
+    lead = await get_db().agent_leads.find_one({"_id": lid, "agent_id": agent["_id"]})
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    conv_id = lead.get("conversation_id")
+    if not conv_id or not await get_db().agent_conversations.find_one({
+        "_id": conv_id, "agent_id": agent["_id"], "visitor_id": lead.get("visitor_id")
+    }):
+        raise HTTPException(409, "This lead has no active conversation.")
+    if not payload.message.strip():
+        raise HTTPException(422, "Enter a reply.")
+    msg = {
+        "_id": ObjectId(),
+        "agent_id": agent["_id"],
+        "conversation_id": conv_id,
+        "role": "assistant",
+        "human": True,
+        "content": f"**Human Agent:** {payload.message.strip()}",
+        "created_at": now(),
+    }
+    if conv_id:
+        await get_db().agent_messages.insert_one(msg)
+        await get_db().agent_conversations.update_one({"_id": conv_id}, {"$set": {"updated_at": now()}, "$inc": {"messages": 1}})
+    return {"ok": True, "message": {"role": "assistant", "content": msg["content"]}}
+
+
+class WebhookTestRequest(BaseModel):
+    webhook_url: str = Field(min_length=6, max_length=500)
+
+
+@owner_router.post("/{agent_id}/webhook/test")
+async def test_webhook(agent_id: str, payload: WebhookTestRequest, user: dict = Depends(current_user)):
+    import httpx
+    agent = await owned_agent(agent_id, user)
+    url = payload.webhook_url.strip()
+    await public_endpoint(url)
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            res = await client.post(url, json={
+                "event": "zenoxi.lead.test",
+                "agent_id": str(agent["_id"]),
+                "agent_name": agent.get("name"),
+                "business_name": agent.get("business_name"),
+                "lead": {"name": "Test Visitor", "email": "visitor@example.com"},
+            })
+        res.raise_for_status()
+        return {"ok": res.status_code < 400, "status_code": res.status_code}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Webhook ping failed: {type(exc).__name__}")
 
 
 # ---------------------------------------------------------------- public widget API
@@ -1011,4 +1174,31 @@ async def widget_lead(public_key: str, payload: LeadSubmission, request: Request
     await bump_usage(agent["_id"], "leads")
     from .agent_extras import process_new_lead
     background.add_task(process_new_lead, agent["_id"], lead["_id"])
+    webhook = ((agent.get("settings") or {}).get("emails") or {}).get("webhook_url")
+    if webhook and payload.consent and not preview:
+        background.add_task(deliver_lead, webhook, agent["_id"], lead["_id"], clean)
     return {"ok": True, "message": form.get("success_message")}
+
+async def deliver_lead(url, agent_id, lead_id, fields):
+    import httpx
+    try:
+        await public_endpoint(url)
+        async with httpx.AsyncClient(timeout=8) as client:
+            response = await client.post(url, json={"event": "zenoxi.lead.created",
+                "agent_id": str(agent_id), "lead_id": str(lead_id), "lead": fields})
+            response.raise_for_status()
+    except (ValueError, HTTPException, httpx.HTTPError):
+        logger.warning("Lead webhook failed for agent %s", agent_id)
+
+
+@public_router.post("/{public_key}/replies")
+async def visitor_replies(public_key: str, payload: dict, origin: str | None = Header(None)):
+    agent, _ = await public_agent(public_key, origin)
+    query = {"agent_id": agent["_id"], "_id": oid(str(payload.get("conversation_id"))),
+             "visitor_id": str(payload.get("visitor_id", ""))}
+    db = get_db()
+    if not await db.agent_conversations.find_one(query):
+        raise HTTPException(404, "Conversation not found")
+    rows = db.agent_messages.find({"agent_id": agent["_id"], "conversation_id": query["_id"],
+                                   "human": True}).sort("created_at", -1).limit(20)
+    return [{"id": str(row["_id"]), "content": row["content"]} async for row in rows][::-1]
