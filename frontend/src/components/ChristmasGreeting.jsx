@@ -21,11 +21,14 @@ export default function ChristmasGreeting({ listen = false }) {
   const player = useRef(null);
   const visible = useSeasonalDate(isChristmasGreetingDay);
   useEffect(() => {
-    if (!visible) {
-      player.current?.pause();
-      setPlaying(false);
-    }
-    return () => player.current?.pause();
+    const stop = () => {
+      if (player.current) {
+        player.current.pause();
+        window.dispatchEvent(new CustomEvent("zenoxi:seasonal-music", { detail: { audio: null } }));
+      }
+    };
+    if (!visible) { stop(); setPlaying(false); }
+    return stop;
   }, [visible]);
 
   async function toggleMusic() {
@@ -35,19 +38,25 @@ export default function ChristmasGreeting({ listen = false }) {
       audio.loop = true;
       audio.preload = "none";
       audio.volume = .65;
-      audio.addEventListener("pause", () => setPlaying(false));
-      audio.addEventListener("error", () => { setUnavailable(true); setPlaying(false); });
+      const notifyOrbit = (active) => window.dispatchEvent(new CustomEvent("zenoxi:seasonal-music", {
+        detail: { audio: active ? audio : null, bpm: 114 },
+      }));
+      audio.addEventListener("playing", () => { setPlaying(true); notifyOrbit(true); });
+      audio.addEventListener("waiting", () => notifyOrbit(false));
+      audio.addEventListener("pause", () => { setPlaying(false); notifyOrbit(false); });
+      audio.addEventListener("ended", () => { setPlaying(false); notifyOrbit(false); });
+      audio.addEventListener("error", () => { setUnavailable(true); setPlaying(false); notifyOrbit(false); });
       player.current = audio;
     }
     if (!player.current.paused) {
       player.current.pause();
+      window.dispatchEvent(new CustomEvent("zenoxi:seasonal-music", { detail: { audio: null } }));
       setPlaying(false);
       return;
     }
     try {
       await player.current.play();
       setPlaying(true);
-      window.dispatchEvent(new Event("zenoxi:christmas-greeting"));
     } catch {
       setUnavailable(true);
       setPlaying(false);

@@ -331,6 +331,8 @@ export default function OrbitPet({ pageKey = "home" }) {
   const [spark, setSpark] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [isHurt, setIsHurt] = useState(false);
+  const [musicPlaying, setMusicPlaying] = useState(false);
+  const danceTrack = useRef(null);
 
   const anchorRef = useRef(null);
   const spriteWrapRef = useRef(null);
@@ -664,6 +666,20 @@ export default function OrbitPet({ pageKey = "home" }) {
     return () => window.removeEventListener("zenoxi:christmas-greeting", greet);
   }, [hidden, triggerActivity]);
 
+  // Use the HTML audio clock rather than a free-running CSS animation. The
+  // bounce and alternating steps follow the 114 BPM seasonal recording on
+  // play, pause, resume and loop. No movement starts before the user plays it.
+  useEffect(() => {
+    const onMusic = (event) => {
+      danceTrack.current = event.detail?.audio ? {
+        audio: event.detail.audio, bpm: event.detail.bpm || 114,
+      } : null;
+      setMusicPlaying(Boolean(danceTrack.current));
+    };
+    window.addEventListener("zenoxi:seasonal-music", onMusic);
+    return () => window.removeEventListener("zenoxi:seasonal-music", onMusic);
+  }, []);
+
   // React emotionally when user switches between Dark Mode and Light Mode
   useEffect(() => {
     if (hidden) return undefined;
@@ -714,6 +730,11 @@ export default function OrbitPet({ pageKey = "home" }) {
       const dy = Math.abs(window.scrollY - lastScrollY);
       const speed = (dy / dt) * 1000;
 
+      if (danceTrack.current && !danceTrack.current.audio.paused) {
+        lastScrollY = window.scrollY;
+        lastScrollTime = now;
+        return;
+      }
       s.lastUserAction = Date.now();
       const isPerched =
         s.mode === "perch-sit" ||
@@ -849,7 +870,45 @@ export default function OrbitPet({ pageKey = "home" }) {
       const minY = -(vh - 125);
       const floorAnchorY = vh - 14;
 
-      if (!reduce && s.mode !== "drag") {
+      const track = danceTrack.current;
+      const dancing = !reduce && track && !track.audio.paused && !track.audio.ended && s.mode !== "drag";
+      if (dancing) {
+        if (s.mode !== "dance") {
+          clearSequences();
+          s.perchEl = null;
+          s.mode = "dance";
+          s.modeUntil = Infinity;
+          s.vx = s.vy = 0;
+          s.danceBar = -1;
+          setIsHurt(false);
+          setSpark(null);
+          setSpriteState("excited");
+        }
+        const beat = Math.max(0, track.audio.currentTime) * track.bpm / 60;
+        const phase = beat % 1;
+        const hop = Math.sin(Math.PI * phase);
+        const swing = Math.sin(beat * Math.PI / 2);
+        const bar = Math.floor(beat / 4);
+        const baseX = Math.max(24, Math.min(maxX - 16, window.innerWidth * .32 - 36));
+        s.x = Math.max(12, Math.min(maxX, baseX + swing * (window.innerWidth < 700 ? 18 : 34)));
+        s.y = -hop * (bar % 2 === 0 ? 17 : 26);
+        s.tiltDeg = Math.sin(beat * Math.PI) * 10;
+        s.scaleX = 1 + Math.cos(beat * 2 * Math.PI) * .075;
+        s.scaleY = 1 - Math.cos(beat * 2 * Math.PI) * .075;
+        s.dir = swing >= 0 ? 1 : -1;
+        s.lastUserAction = Date.now();
+        if (s.danceBar !== bar) {
+          s.danceBar = bar;
+          setSpriteState(bar % 4 === 0 ? "waving" : bar % 4 === 2 ? "jumping" : "excited");
+          if (bar % 2 === 0) spawnParticlesFor("excited", 2);
+        }
+      } else if (s.mode === "dance") {
+        s.mode = "idle";
+        s.modeUntil = now + 1800;
+        s.y = s.vx = s.vy = s.tiltDeg = 0;
+        s.scaleX = s.scaleY = 1;
+        setSpriteState("idle");
+      } else if (!reduce && s.mode !== "drag") {
         // Sleepiness after 22s inactivity (only when on the ground)
         if (
           s.y >= -4 &&
@@ -1126,7 +1185,7 @@ export default function OrbitPet({ pageKey = "home" }) {
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [hidden, isHurt, pageKey, reduce, setSpriteState, showBubble, spawnParticlesFor, syncBubblePlacement, triggerActivity, triggerEmotion]);
+  }, [clearSequences, hidden, isHurt, pageKey, reduce, setSpriteState, showBubble, spawnParticlesFor, syncBubblePlacement, triggerActivity, triggerEmotion]);
 
   const handlePointerDown = (e) => {
     if (e.target.closest(".orbit-pet-ctrl-btn") || e.target.closest(".orbit-pet-reply-btn")) return;
@@ -1302,6 +1361,7 @@ export default function OrbitPet({ pageKey = "home" }) {
       <div
         ref={anchorRef}
         className={`orbit-pet-anchor${dragging ? " is-dragging" : ""}${bubble ? " has-bubble" : ""}`}
+        data-dancing={musicPlaying && !reduce && !dragging ? "true" : undefined}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
