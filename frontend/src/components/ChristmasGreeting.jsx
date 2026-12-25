@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { TreePine, Play, Pause } from "lucide-react";
+import useAccumulatingSnow from "../hooks/useAccumulatingSnow.js";
 import { isChristmasGreetingDay, isYearEndSnowDay } from "../utils/seasonalGreeting.js";
 
 function useSeasonalDate(predicate) {
@@ -30,7 +31,7 @@ export default function ChristmasGreeting({ listen = false }) {
   async function toggleMusic() {
     setUnavailable(false);
     if (!player.current) {
-      const audio = new Audio("/zenoxi-winter-loop.mp3");
+      const audio = new Audio("/zenoxi-jingle-bells.mp3");
       audio.loop = true;
       audio.preload = "none";
       audio.volume = .65;
@@ -66,10 +67,12 @@ export default function ChristmasGreeting({ listen = false }) {
 }
 
 export function ChristmasSnow() {
-  if (!useSeasonalDate(isYearEndSnowDay)) return null;
-  // Decorative CSS-only snow: a small, deterministic number of flakes.
-  return <div className="christmas-snow" aria-hidden="true">
-    {Array.from({length: 16}, (_, i) => <span key={i} style={{
+  const visible = useSeasonalDate(isYearEndSnowDay);
+  const overlay = useRef(null);
+  useAccumulatingSnow(overlay, visible);
+  if (!visible) return null;
+  return <div ref={overlay} className="christmas-snow" aria-hidden="true">
+    {Array.from({length: 24}, (_, i) => <span className="christmas-snowflake" key={i} style={{
       "--flake-left": `${(i * 37 + 7) % 100}%`,
       "--flake-size": `${3 + i % 4}px`,
       "--flake-delay": `-${(i * 3.7) % 16}s`,

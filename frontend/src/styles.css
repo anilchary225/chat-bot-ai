@@ -9302,21 +9302,21 @@ button.adm-alert { cursor: pointer; }
 .christmas-snow { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; }
 .christmas-snow span {
   position: absolute;
-  top: -10px;
-  left: var(--flake-left);
+  top: 0;
+  left: 0;
   width: var(--flake-size);
   height: var(--flake-size);
   border-radius: 50%;
   background: #f5fdff;
   box-shadow: 0 0 2px 1px #90b6d05c;
-  animation: christmas-snowfall var(--flake-duration) linear var(--flake-delay) infinite;
+  will-change: transform;
   opacity: .68;
 }
 @keyframes christmas-snowfall {
   from { transform: translate3d(0, -10px, 0); }
   to { transform: translate3d(var(--flake-drift), 110vh, 0); }
 }
-@media (max-width: 700px) { .christmas-snow span:nth-child(n+9) { display: none; } }
+@media (max-width: 700px) { .christmas-snow span:nth-child(n+15) { display: none; } }
 @media (prefers-reduced-motion: reduce) { .christmas-snow > span { display: none; } }
 
 .christmas-greeting--listen {
@@ -9364,52 +9364,25 @@ button.adm-alert { cursor: pointer; }
   .christmas-play-label { display: none; }
 }
 
-/* A small layer of settled snow on the hero's surfaces. The snow caps remain
-   attached to their buttons as they resize, rather than floating over controls. */
+/* Actual falling flakes decide how much snow is on each control. This uneven
+   SVG snowcap stays attached to each control, and grows only on collision. */
 .new-hero:has(> .christmas-snow) :is(.hero-chat-border-shell, .hero-printer-btn, .hero-agent-btn)::before {
   content: "";
   position: absolute;
-  top: -8px;
-  inset-inline: 8%;
-  height: 14px;
+  top: -13px;
+  inset-inline: 7%;
+  height: 22px;
   z-index: 6;
   pointer-events: none;
-  border-radius: 52% 44% 36% 43% / 80% 95% 45% 50%;
-  background:
-    radial-gradient(ellipse at 16% 28%, #fff 0 39%, transparent 41%),
-    radial-gradient(ellipse at 55% 0%, #fff 0 49%, transparent 52%),
-    radial-gradient(ellipse at 86% 20%, #fff 0 38%, transparent 42%),
-    linear-gradient(180deg, #ffffff 30%, #e2eef8 100%);
-  box-shadow: 0 2px 4px #6e9db74d, inset 0 -1px 1px #aec9dd;
+  background: url("/seasonal-snow-cap.svg") center / 100% 100% no-repeat;
+  filter: drop-shadow(0 1px 1.5px #7198b044);
   transform-origin: center bottom;
-  animation: christmas-snow-settle 4s ease-out both;
+  opacity: clamp(0, calc(var(--settled-snow, 0) * 2), 1);
+  transform: scaleY(var(--settled-snow, 0));
+  transition: transform .65s ease-out, opacity .65s ease-out;
 }
-.new-hero:has(> .christmas-snow) .hero-printer-btn::before { inset-inline: 11% 18%; animation-delay: .5s; }
-.new-hero:has(> .christmas-snow) .hero-agent-btn::before { inset-inline: 10% 9%; animation-delay: .9s; }
-.new-hero:has(> .christmas-snow) :is(.hero-chat-border-shell, .hero-printer-btn, .hero-agent-btn)::after {
-  content: "";
-  position: absolute;
-  top: -4px;
-  left: 22%;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 18px -10px 0 0 #f3fbff, 54px -21px 0 -1px #fff;
-  pointer-events: none;
-  z-index: 7;
-  animation: christmas-snow-land 4s ease-in-out both;
-}
-@keyframes christmas-snow-settle {
-  from { transform: scaleY(.36); opacity: .75; }
-  to { transform: scaleY(1); opacity: 1; }
-}
-@keyframes christmas-snow-land {
-  0% { transform: translateY(-45px); opacity: 0; }
-  30% { opacity: .9; }
-  90% { transform: translateY(0); opacity: .8; }
-  100% { transform: translateY(0); opacity: 0; }
-}
+.new-hero:has(> .christmas-snow) .hero-printer-btn::before { inset-inline: 10% 16%; }
+.new-hero:has(> .christmas-snow) .hero-agent-btn::before { inset-inline: 8% 10%; }
 .christmas-snow-ground {
   position: absolute;
   inset-inline: 0;
@@ -9446,8 +9419,7 @@ button.adm-alert { cursor: pointer; }
   .christmas-snow-pile.pile-right { right: 7%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .new-hero:has(> .christmas-snow) :is(.hero-chat-border-shell, .hero-printer-btn, .hero-agent-btn)::before { animation: none; }
-  .new-hero:has(> .christmas-snow) :is(.hero-chat-border-shell, .hero-printer-btn, .hero-agent-btn)::after { display: none; }
+  .new-hero:has(> .christmas-snow) :is(.hero-chat-border-shell, .hero-printer-btn, .hero-agent-btn)::before { transform: scaleY(.35); opacity: 1; transition: none; }
 }
 
 /* Three little illustrated snowmen, grounded on the snowdrifts. */
