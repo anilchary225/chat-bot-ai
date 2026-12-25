@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import "./OrbitPet.css";
-import { isChristmasGreetingDay, playChristmasGreeting } from "../utils/seasonalGreeting.js";
+import { isChristmasGreetingDay } from "../utils/seasonalGreeting.js";
 
 // Exact frame counts & timing from /orbit/manifest.json (28 states)
 const STATES = {
@@ -1393,15 +1393,6 @@ export default function OrbitPet({ pageKey = "home" }) {
                 transition={{ duration: 0.22 }}
               >
                 <span>{bubble.text}</span>
-                {bubble.tone === "christmas" && typeof window.speechSynthesis !== "undefined" && typeof window.SpeechSynthesisUtterance === "function" && (
-                  <button type="button" className="orbit-pet-reply-btn orbit-christmas-listen"
-                    onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}
-                    onKeyDown={e => e.stopPropagation()}
-                    onClick={e => {
-                      e.stopPropagation();
-                      playChristmasGreeting();
-                    }}>Listen to greeting</button>
-                )}
                 {bubble.options?.length > 0 && (
                   <div className="orbit-pet-bubble-replies">
                     {bubble.options.map((opt) => (

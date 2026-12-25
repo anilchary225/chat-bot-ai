@@ -396,13 +396,3 @@
 .orbit-pet-bubble.is-christmas::after { background: #f0f8ef; border-color: #8bb994; }
 [data-theme="dark"] .orbit-pet-bubble.is-christmas { border-color: #60926b; background: #213d2c; color: #def2d9; }
 [data-theme="dark"] .orbit-pet-bubble.is-christmas::after { background: #213d2c; border-color: #60926b; }
-.orbit-pet-bubble.is-christmas { pointer-events: auto; }
-.orbit-christmas-listen {
-  background: #23573c;
-  color: #fff;
-  min-height: 44px;
-  padding: 6px 12px;
-  font-size: 12px;
-}
-.orbit-christmas-listen:hover { background: #306a4b; transform: none; }
-.orbit-christmas-listen:focus-visible { outline: 2px solid #dd984c; outline-offset: 2px; }

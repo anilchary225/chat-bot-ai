@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { TreePine, Volume2 } from "lucide-react";
-import { isChristmasGreetingDay, isYearEndSnowDay, playChristmasGreeting } from "../utils/seasonalGreeting.js";
+import { useEffect, useRef, useState } from "react";
+import { TreePine, Play, Pause } from "lucide-react";
+import { isChristmasGreetingDay, isYearEndSnowDay } from "../utils/seasonalGreeting.js";
 
 function useSeasonalDate(predicate) {
   const [visible, setVisible] = useState(() => predicate());
@@ -16,15 +16,52 @@ function useSeasonalDate(predicate) {
 
 export default function ChristmasGreeting({ listen = false }) {
   const [unavailable, setUnavailable] = useState(false);
-  if (!useSeasonalDate(isChristmasGreetingDay)) return null;
+  const [playing, setPlaying] = useState(false);
+  const player = useRef(null);
+  const visible = useSeasonalDate(isChristmasGreetingDay);
+  useEffect(() => {
+    if (!visible) {
+      player.current?.pause();
+      setPlaying(false);
+    }
+    return () => player.current?.pause();
+  }, [visible]);
+
+  async function toggleMusic() {
+    setUnavailable(false);
+    if (!player.current) {
+      const audio = new Audio("/zenoxi-winter-loop.mp3");
+      audio.loop = true;
+      audio.preload = "none";
+      audio.volume = .65;
+      audio.addEventListener("pause", () => setPlaying(false));
+      audio.addEventListener("error", () => { setUnavailable(true); setPlaying(false); });
+      player.current = audio;
+    }
+    if (!player.current.paused) {
+      player.current.pause();
+      setPlaying(false);
+      return;
+    }
+    try {
+      await player.current.play();
+      setPlaying(true);
+      window.dispatchEvent(new Event("zenoxi:christmas-greeting"));
+    } catch {
+      setUnavailable(true);
+      setPlaying(false);
+    }
+  }
+
+  if (!visible) return null;
   return <aside className={`christmas-greeting${listen ? " christmas-greeting--listen" : ""}`} aria-label="Christmas greeting">
     <span className="christmas-greeting-icon" aria-hidden="true"><TreePine size={19} strokeWidth={1.9} /></span>
     <span className="christmas-greeting-copy"><strong>Merry Christmas from Zenoxi!</strong><small>Wishing you a joyful day and a bright future.</small></span>
-    {listen && <button type="button" className="christmas-play-button" onClick={() => {
-      window.dispatchEvent(new Event("zenoxi:christmas-greeting"));
-      setUnavailable(!playChristmasGreeting());
-    }}><Volume2 size={17} aria-hidden="true" /> Play greeting</button>}
-    {unavailable && <small className="christmas-play-status" role="status">Voice playback is not available in this browser.</small>}
+    {listen && <button type="button" className="christmas-play-button" aria-label={playing ? "Pause music" : "Play music"} onClick={toggleMusic}>
+      {playing ? <Pause size={18} fill="currentColor" aria-hidden="true" /> : <Play size={18} fill="currentColor" aria-hidden="true" />}
+      <span className="christmas-play-label">{playing ? "Pause music" : "Play music"}</span>
+    </button>}
+    {unavailable && <small className="christmas-play-status" role="status">Music could not play. Tap to try again.</small>}
   </aside>;
 }
 
@@ -39,5 +76,16 @@ export function ChristmasSnow() {
       "--flake-duration": `${12 + i % 7}s`,
       "--flake-drift": `${i % 2 === 0 ? 24 : -24}px`,
     }} />)}
+    <div className="christmas-snow-ground">
+      <i className="christmas-snow-pile pile-left" />
+      <i className="christmas-snow-pile pile-center" />
+      <i className="christmas-snow-pile pile-right" />
+      {["left", "center", "right"].map(position => <div key={position} className={`christmas-snowman snowman-${position}`}>
+        <i className="snowman-body" />
+        <i className="snowman-middle" />
+        <i className="snowman-head" />
+        <i className="snowman-hat" />
+      </div>)}
+    </div>
   </div>;
 }

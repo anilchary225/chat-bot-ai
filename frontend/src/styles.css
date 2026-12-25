@@ -9317,7 +9317,7 @@ button.adm-alert { cursor: pointer; }
   to { transform: translate3d(var(--flake-drift), 110vh, 0); }
 }
 @media (max-width: 700px) { .christmas-snow span:nth-child(n+9) { display: none; } }
-@media (prefers-reduced-motion: reduce) { .christmas-snow { display: none; } }
+@media (prefers-reduced-motion: reduce) { .christmas-snow > span { display: none; } }
 
 .christmas-greeting--listen {
   display: grid;
@@ -9342,6 +9342,199 @@ button.adm-alert { cursor: pointer; }
 .christmas-play-button:focus-visible { outline: 2px solid #db8d39; outline-offset: 2px; }
 .christmas-play-status { grid-column: 1 / -1; }
 @media (max-width: 640px) {
-  .christmas-greeting--listen { grid-template-columns: 34px minmax(0, 1fr); width: 100%; }
-  .christmas-play-button { grid-column: 1 / -1; width: 100%; }
+  .christmas-greeting--listen {
+    grid-template-columns: 30px minmax(0, 1fr) 44px;
+    width: 100%;
+    padding: 8px;
+    gap: 8px;
+  }
+  .christmas-greeting--listen .christmas-greeting-icon { width: 30px; height: 30px; }
+  .christmas-greeting--listen .christmas-greeting-copy { gap: 2px; }
+  .christmas-greeting--listen strong { font-size: 12px; line-height: 1.4; }
+  .christmas-greeting--listen small { font-size: 11px; }
+  .christmas-play-button {
+    grid-column: 3;
+    grid-row: 1;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 50%;
+  }
+  .christmas-play-label { display: none; }
+}
+
+/* A small layer of settled snow on the hero's surfaces. The snow caps remain
+   attached to their buttons as they resize, rather than floating over controls. */
+.new-hero:has(> .christmas-snow) :is(.hero-chat-border-shell, .hero-printer-btn, .hero-agent-btn)::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  inset-inline: 8%;
+  height: 14px;
+  z-index: 6;
+  pointer-events: none;
+  border-radius: 52% 44% 36% 43% / 80% 95% 45% 50%;
+  background:
+    radial-gradient(ellipse at 16% 28%, #fff 0 39%, transparent 41%),
+    radial-gradient(ellipse at 55% 0%, #fff 0 49%, transparent 52%),
+    radial-gradient(ellipse at 86% 20%, #fff 0 38%, transparent 42%),
+    linear-gradient(180deg, #ffffff 30%, #e2eef8 100%);
+  box-shadow: 0 2px 4px #6e9db74d, inset 0 -1px 1px #aec9dd;
+  transform-origin: center bottom;
+  animation: christmas-snow-settle 4s ease-out both;
+}
+.new-hero:has(> .christmas-snow) .hero-printer-btn::before { inset-inline: 11% 18%; animation-delay: .5s; }
+.new-hero:has(> .christmas-snow) .hero-agent-btn::before { inset-inline: 10% 9%; animation-delay: .9s; }
+.new-hero:has(> .christmas-snow) :is(.hero-chat-border-shell, .hero-printer-btn, .hero-agent-btn)::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 22%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 18px -10px 0 0 #f3fbff, 54px -21px 0 -1px #fff;
+  pointer-events: none;
+  z-index: 7;
+  animation: christmas-snow-land 4s ease-in-out both;
+}
+@keyframes christmas-snow-settle {
+  from { transform: scaleY(.36); opacity: .75; }
+  to { transform: scaleY(1); opacity: 1; }
+}
+@keyframes christmas-snow-land {
+  0% { transform: translateY(-45px); opacity: 0; }
+  30% { opacity: .9; }
+  90% { transform: translateY(0); opacity: .8; }
+  100% { transform: translateY(0); opacity: 0; }
+}
+.christmas-snow-ground {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: clamp(50px, 9vw, 100px);
+  background: linear-gradient(transparent, #e5f2fc65);
+  pointer-events: none;
+}
+.christmas-snow-pile {
+  position: absolute;
+  bottom: 5px;
+  width: clamp(74px, 13vw, 154px);
+  height: clamp(26px, 4vw, 48px);
+  border-radius: 55% 48% 40% 35% / 84% 91% 23% 23%;
+  background: radial-gradient(ellipse at 42% 13%, #fff 10%, #f5faff 58%, #d2e4f2 100%);
+  box-shadow: 0 5px 12px #64859a2a, inset 0 -2px 3px #c5d9ea;
+}
+.christmas-snow-pile::before,
+.christmas-snow-pile::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 23%, #ffffff 10%, #f6fbff 55%, #d1e3f1 100%);
+  box-shadow: 0 3px 5px #8ca9bf40, inset -2px -3px 4px #bfd3e43d;
+}
+.christmas-snow-pile::before { width: 38%; aspect-ratio: 1; bottom: 35%; right: 17%; }
+.christmas-snow-pile::after { width: 28%; aspect-ratio: 1; bottom: 7%; right: -6%; }
+.christmas-snow-pile.pile-left { left: 10%; transform: scale(.92); }
+.christmas-snow-pile.pile-center { left: 43%; transform: scale(.68); }
+.christmas-snow-pile.pile-right { right: 10%; transform: scale(1.06); }
+@media (max-width: 700px) {
+  .christmas-snow-pile.pile-left { left: 8%; }
+  .christmas-snow-pile.pile-center { left: 41%; }
+  .christmas-snow-pile.pile-right { right: 7%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .new-hero:has(> .christmas-snow) :is(.hero-chat-border-shell, .hero-printer-btn, .hero-agent-btn)::before { animation: none; }
+  .new-hero:has(> .christmas-snow) :is(.hero-chat-border-shell, .hero-printer-btn, .hero-agent-btn)::after { display: none; }
+}
+
+/* Three little illustrated snowmen, grounded on the snowdrifts. */
+.christmas-snowman {
+  position: absolute;
+  bottom: 18px;
+  width: clamp(48px, 8vw, 86px);
+  height: clamp(78px, 12vw, 142px);
+  pointer-events: none;
+}
+.christmas-snowman.snowman-left { left: 12%; transform: rotate(-5deg); }
+.christmas-snowman.snowman-center { left: 45%; transform: scale(.68) rotate(5deg); transform-origin: bottom; }
+.christmas-snowman.snowman-right { right: 12%; transform: scale(.9) rotate(3deg); transform-origin: bottom; }
+.christmas-snowman > i {
+  display: block;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 31% 23%, #fff 15%, #f7fbff 55%, #cbddec 100%);
+  box-shadow: 0 3px 8px #7896ac38, inset -2px -3px 3px #c5d6e54a;
+}
+.christmas-snowman .snowman-body { bottom: 0; width: 96%; aspect-ratio: 1; }
+.christmas-snowman .snowman-middle {
+  bottom: 35%;
+  width: 72%;
+  aspect-ratio: 1;
+  z-index: 1;
+  background:
+    radial-gradient(circle at 50% 58%, #58636e 0 3%, transparent 4.5%),
+    radial-gradient(circle at 50% 73%, #58636e 0 3%, transparent 4.5%),
+    radial-gradient(circle at 31% 23%, #fff 15%, #f7fbff 55%, #cbddec 100%);
+}
+.christmas-snowman .snowman-middle::after {
+  content: "";
+  position: absolute;
+  top: 10%;
+  left: -4%;
+  width: 108%;
+  height: 17%;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #f5a05b, #dc7135);
+  box-shadow: 0 2px 3px #785d4540;
+}
+.christmas-snowman .snowman-head {
+  bottom: 63%;
+  width: 56%;
+  aspect-ratio: 1;
+  z-index: 2;
+  background:
+    radial-gradient(circle at 35% 38%, #253243 0 5%, transparent 6.5%),
+    radial-gradient(circle at 65% 38%, #253243 0 5%, transparent 6.5%),
+    radial-gradient(circle at 31% 23%, #fff 15%, #f7fbff 55%, #cbddec 100%);
+}
+.christmas-snowman .snowman-head::after {
+  content: "";
+  position: absolute;
+  top: 48%;
+  left: 48%;
+  width: 31%;
+  height: 16%;
+  background: #f28a42;
+  clip-path: polygon(0 0, 100% 70%, 0 100%);
+}
+.christmas-snowman .snowman-hat {
+  width: 52%;
+  height: 15%;
+  bottom: 92%;
+  z-index: 3;
+  border-radius: 5px 5px 2px 2px;
+  background: linear-gradient(100deg, #596674, #233344);
+  box-shadow: 0 2px 4px #55657445;
+}
+.christmas-snowman .snowman-hat::after {
+  content: "";
+  position: absolute;
+  bottom: -9%;
+  left: -18%;
+  width: 136%;
+  height: 21%;
+  border-radius: 8px;
+  background: #344251;
+}
+.christmas-snowman.snowman-center .snowman-middle::after { background: linear-gradient(180deg,#73aa91,#30785f); }
+@media (max-width: 640px) {
+  .christmas-snowman { bottom: 8px; }
+  .christmas-snowman.snowman-left { left: 9%; }
+  .christmas-snowman.snowman-center { left: 44%; }
+  .christmas-snowman.snowman-right { right: 9%; }
 }
