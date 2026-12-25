@@ -9282,7 +9282,7 @@ button.adm-alert { cursor: pointer; }
   background: #dcead9;
   color: #23573c;
 }
-.christmas-greeting > span:last-child { min-width: 0; display: grid; gap: 2px; }
+.christmas-greeting .christmas-greeting-copy { min-width: 0; display: grid; gap: 2px; }
 .christmas-greeting strong { font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
 .christmas-greeting small { font-size: 12px; line-height: 1.4; color: #41644b; }
 .resume-home .christmas-greeting { width: 100%; }
@@ -9318,3 +9318,30 @@ button.adm-alert { cursor: pointer; }
 }
 @media (max-width: 700px) { .christmas-snow span:nth-child(n+9) { display: none; } }
 @media (prefers-reduced-motion: reduce) { .christmas-snow { display: none; } }
+
+.christmas-greeting--listen {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+}
+.christmas-play-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px 13px;
+  border: 0;
+  border-radius: 10px;
+  background: #23573c;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.christmas-play-button:focus-visible { outline: 2px solid #db8d39; outline-offset: 2px; }
+.christmas-play-status { grid-column: 1 / -1; }
+@media (max-width: 640px) {
+  .christmas-greeting--listen { grid-template-columns: 34px minmax(0, 1fr); width: 100%; }
+  .christmas-play-button { grid-column: 1 / -1; width: 100%; }
+}

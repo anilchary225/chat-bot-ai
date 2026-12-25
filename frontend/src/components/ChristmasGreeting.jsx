@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { TreePine } from "lucide-react";
-import { isChristmasGreetingDay, isYearEndSnowDay } from "../utils/seasonalGreeting.js";
+import { TreePine, Volume2 } from "lucide-react";
+import { isChristmasGreetingDay, isYearEndSnowDay, playChristmasGreeting } from "../utils/seasonalGreeting.js";
 
 function useSeasonalDate(predicate) {
   const [visible, setVisible] = useState(() => predicate());
@@ -14,11 +14,17 @@ function useSeasonalDate(predicate) {
   return visible;
 }
 
-export default function ChristmasGreeting() {
+export default function ChristmasGreeting({ listen = false }) {
+  const [unavailable, setUnavailable] = useState(false);
   if (!useSeasonalDate(isChristmasGreetingDay)) return null;
-  return <aside className="christmas-greeting" aria-label="Christmas greeting">
+  return <aside className={`christmas-greeting${listen ? " christmas-greeting--listen" : ""}`} aria-label="Christmas greeting">
     <span className="christmas-greeting-icon" aria-hidden="true"><TreePine size={19} strokeWidth={1.9} /></span>
-    <span><strong>Merry Christmas from Zenoxi!</strong><small>Wishing you a joyful day and a bright future.</small></span>
+    <span className="christmas-greeting-copy"><strong>Merry Christmas from Zenoxi!</strong><small>Wishing you a joyful day and a bright future.</small></span>
+    {listen && <button type="button" className="christmas-play-button" onClick={() => {
+      window.dispatchEvent(new Event("zenoxi:christmas-greeting"));
+      setUnavailable(!playChristmasGreeting());
+    }}><Volume2 size={17} aria-hidden="true" /> Play greeting</button>}
+    {unavailable && <small className="christmas-play-status" role="status">Voice playback is not available in this browser.</small>}
   </aside>;
 }
 

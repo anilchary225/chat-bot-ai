@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import "./OrbitPet.css";
-import { isChristmasGreetingDay } from "../utils/seasonalGreeting.js";
+import { isChristmasGreetingDay, playChristmasGreeting } from "../utils/seasonalGreeting.js";
 
 // Exact frame counts & timing from /orbit/manifest.json (28 states)
 const STATES = {
@@ -651,6 +651,18 @@ export default function OrbitPet({ pageKey = "home" }) {
     }, 350);
     return () => clearTimeout(t);
   }, [pageKey, hidden, triggerActivity]);
+
+  // The visible landing banner can replay Orbit's seasonal wave at any time.
+  useEffect(() => {
+    if (hidden) return undefined;
+    const greet = () => {
+      if (isChristmasGreetingDay()) triggerActivity("wave", {
+        text: "Merry Christmas from Zenoxi! 🎄 Wishing you joy and a bright future.", tone: "christmas",
+      });
+    };
+    window.addEventListener("zenoxi:christmas-greeting", greet);
+    return () => window.removeEventListener("zenoxi:christmas-greeting", greet);
+  }, [hidden, triggerActivity]);
 
   // React emotionally when user switches between Dark Mode and Light Mode
   useEffect(() => {
@@ -1387,11 +1399,7 @@ export default function OrbitPet({ pageKey = "home" }) {
                     onKeyDown={e => e.stopPropagation()}
                     onClick={e => {
                       e.stopPropagation();
-                      if (window.speechSynthesis.speaking) return;
-                      const message = new SpeechSynthesisUtterance("Merry Christmas from Zenoxi! Wishing you joy and a bright future.");
-                      message.lang = "en-US";
-                      message.rate = 0.95;
-                      window.speechSynthesis.speak(message);
+                      playChristmasGreeting();
                     }}>Listen to greeting</button>
                 )}
                 {bubble.options?.length > 0 && (

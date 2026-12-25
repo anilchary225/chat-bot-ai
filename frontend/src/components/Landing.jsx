@@ -2113,7 +2113,7 @@ function NewHero({ onSignIn, ready = true }) {
       <div className="new-hero-bottom-fade" aria-hidden="true" />
       {ready && (
         <div className="new-hero-center">
-          <ChristmasGreeting />
+          <ChristmasGreeting listen />
           <MaskedLinesReveal
             as="div"
             className="new-hero-eyebrow"
