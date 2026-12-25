@@ -46,6 +46,7 @@ from .search import SearchError
 from .site_metrics import record_event, record_generated_resume, site_totals
 
 MAX_DOCS_PER_CHAT = 10
+GENERAL_TAILOR_TIMEOUT = 85
 LINK_CODE_MINUTES = 15
 logger = logging.getLogger("zenoxi.api")
 
@@ -890,12 +891,14 @@ async def resume_analyze(
     }
 
 async def generated_resume(messages, candidate_type, template, source, project_name, project_notes, live_url,
-                           confirmed_facts=()):
+                           confirmed_facts=(), *, bounded_general=False):
     """Keep the model's writing separate from source metadata and skill selection."""
     try:
-        raw = await draft_by_section(complete_resume, messages)
+        # Use the same section pipeline for both flows, limiting general
+        # tailoring concurrency to reduce Bedrock throttling.
+        raw = await draft_by_section(complete_resume, messages, max_concurrent=2 if bounded_general else 4)
         guidance = resume_tool.clean_resume(resume_tool.parse_json(raw), candidate_type, preserve_experience=True)
-        if summary_needs_retry(guidance.get("summary", ""), guidance.get("template", template or "classic")):
+        if not bounded_general and summary_needs_retry(guidance.get("summary", ""), guidance.get("template", template or "classic")):
             retry_messages = [*messages, {"role": "assistant", "content": raw}, {"role": "user", "content": (
                 "Rewrite only the summary field once. Return the same JSON object with every other field unchanged. "
                 "Make the summary 65-80 words in one paragraph that occupies 4-5 lines in a standard resume. "
@@ -953,7 +956,10 @@ async def generated_resume(messages, candidate_type, template, source, project_n
         draft[section] = sorted(source_rows, key=source_position)
         guidance[section] = [item for item in guidance[section]
                              if item[keys[0]] not in guidance.get("unmatched", [])]
-    guidance = await retry_invalid_bullets(messages, raw, guidance, draft, source, candidate_type, "", confirmed_facts)
+    # General drafts still run all evidence guards below; preserve source copy
+    # rather than start another potentially billable completion for invalid bullets.
+    if not bounded_general:
+        guidance = await retry_invalid_bullets(messages, raw, guidance, draft, source, candidate_type, "", confirmed_facts)
     return draft, guidance
 
 
@@ -1086,11 +1092,15 @@ async def tailored_export_result(resume: dict, jd: str = "", *, source: str = ""
 @app.post("/api/resume/tailor-stream")
 async def resume_tailor_stream(payload: TailorRequest, user: dict = Depends(model_user)):
     """The same work as /tailor, sent as one JSON line per finished step."""
+    return resume_progress_stream(lambda: resume_tailor(payload, user))
+
+
+def resume_progress_stream(generate):
     queue: asyncio.Queue = asyncio.Queue()
 
     async def work():
         try:
-            result = await resume_tailor(payload, user)
+            result = await generate()
             queue.put_nowait({"step": "pdf", "status": "done"})
             queue.put_nowait({"result": result})
         except HTTPException as exc:
@@ -1106,7 +1116,11 @@ async def resume_tailor_stream(payload: TailorRequest, user: dict = Depends(mode
     async def lines():
         try:
             while True:
-                event = await queue.get()
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=10)
+                except TimeoutError:
+                    yield '{"heartbeat":true}\n'
+                    continue
                 yield json.dumps(event, default=str) + "\n"
                 if "result" in event or "error" in event:
                     break
@@ -1137,7 +1151,9 @@ async def resume_tailor_general(
     project_notes: str = Form("", max_length=600),
     project_live_url: str = Form("", max_length=500),
     user: dict = Depends(model_user),
+    stream: bool = False,
 ):
+    # Parse the upload before returning the stream: the request file is owned by FastAPI.
     source_text = await read_resume_text(file, resume_text)
     project_name, project_notes, live_url = validate_project_input(project_name, project_notes, project_live_url)
     target_role = normalize_target_role(target_role)
@@ -1145,14 +1161,29 @@ async def resume_tailor_general(
     messages = resume_tool.general_tailor_messages(source_text, candidate_type)
     if target_role or project_notes:
         messages[-1]["content"] += f"\nTarget role: {target_role}\nConfirmed project: {project_name}\n{project_notes}"
-    tailored, guidance = await generated_resume(
-        messages, candidate_type, template, source_text, project_name, project_notes, live_url)
 
-    edits = apply_ai_copy(tailored, guidance, "\n".join((source_text, project_name, project_notes)), target_role)
-    resume_tool.regroup_skills(tailored)
-    result = await tailored_export_result(tailored, source=source_text)
-    await record_generated_resume(generation_id)
-    return {**result, "mode": "general", "ai_edits": edits}
+    async def generate():
+        step("parse")
+        try:
+            # Complete or return an actionable error before the 100s browser and
+            # 115s proxy deadlines, including provider fallback and PDF measurement.
+            async with asyncio.timeout(GENERAL_TAILOR_TIMEOUT):
+                tailored, guidance = await generated_resume(
+                    messages, candidate_type, template, source_text, project_name,
+                    project_notes, live_url, bounded_general=True)
+                step("check", "running")
+                edits = apply_ai_copy(tailored, guidance, "\n".join((source_text, project_name, project_notes)), target_role)
+                resume_tool.regroup_skills(tailored)
+                step("check")
+                step("pdf", "running")
+                result = await tailored_export_result(tailored, source=source_text)
+                await record_generated_resume(generation_id)
+                return {**result, "mode": "general", "ai_edits": edits}
+        except TimeoutError as exc:
+            logger.warning("General resume tailoring exceeded its time budget")
+            raise HTTPException(504, "The AI model is taking too long. Your inputs are still here. Please retry the draft.") from exc
+    return resume_progress_stream(generate) if stream else await generate()
+
 
 def _resume_filename(resume: dict, ext: str) -> str:
     name = re.sub(r"[^A-Za-z0-9]+", "_", resume["name"] or "resume").strip("_") or "resume"

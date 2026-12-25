@@ -13,7 +13,9 @@ def step(name: str, status: str = "done") -> None:
         queue.put_nowait({"step": name, "status": status})
 
 
-async def draft_by_section(complete, messages: list[dict]) -> str:
+async def draft_by_section(complete, messages: list[dict], *, max_concurrent=4) -> str:
+    semaphore = asyncio.Semaphore(max_concurrent)
+
     async def one(name, keys):
         step(name, "running")
         ask = {"role": "user", "content": f"For this reply return ONLY a JSON object with these keys: {', '.join(keys)}."}
@@ -32,7 +34,18 @@ async def draft_by_section(complete, messages: list[dict]) -> str:
         step(name)
         return {key: data[key] for key in keys if key in data}
 
+    async def bounded(name, keys):
+        async with semaphore:
+            return await one(name, keys)
+
+    tasks = [asyncio.create_task(bounded(*item)) for item in PARTS.items()]
     merged = {}
-    for part in await asyncio.gather(*(one(*item) for item in PARTS.items())):
-        merged.update(part)
+    try:
+        for part in await asyncio.gather(*tasks):
+            merged.update(part)
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
     return json.dumps(merged)

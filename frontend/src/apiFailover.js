@@ -1,5 +1,5 @@
 const fallbackStatuses = new Set([502, 503, 504]);
-const safeResumeActions = new Set(["analyze", "roles", "tailor", "tailor-general", "pdf", "docx"]);
+const safeResumeActions = new Set(["analyze", "roles", "tailor", "pdf", "docx"]);
 
 function canRetry(path, method) {
   if (method === "GET" || method === "HEAD") {
@@ -37,6 +37,11 @@ async function wakeRender(fetcher, signal) {
 
 export async function fetchWithFallback(fetcher, url, init, directFallback) {
   const method = (init.method || "GET").toUpperCase();
+  // A generation can finish upstream after the connection is lost. Avoid
+  // repeating a billable general-tailor request on the fallback server.
+  if (method === "POST" && /^\/api\/resume\/tailor-general\/?$/.test(url.pathname)) {
+    return withDeadline(fetcher, url, init, 100_000);
+  }
   if (new Headers(init.headers).has("X-API-Key") || !canRetry(url.pathname, method)) return fetcher(url, init);
 
   const primaryTimeout = url.pathname.endsWith("/profile/generate") || /^\/api\/resume\/tailor/.test(url.pathname)

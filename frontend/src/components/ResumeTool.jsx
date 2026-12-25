@@ -271,20 +271,21 @@ function TailoringQuestion({ question, answer, index, total, onAnswer, onContinu
   </motion.section>;
 }
 
-function StepList({ steps, onRetry }) {
+function StepList({ steps, onRetry, general = false }) {
+  const pipeline = general ? STEPS.filter(([key]) => key !== "match") : STEPS;
   const prefersReduced = useReducedMotion();
-  const completed = STEPS.filter(([key]) => steps[key] === "done").length;
-  const failed = STEPS.find(([key]) => steps[key] === "failed");
-  const running = STEPS.find(([key]) => steps[key] === "running");
+  const completed = pipeline.filter(([key]) => steps[key] === "done").length;
+  const failed = pipeline.find(([key]) => steps[key] === "failed");
+  const running = pipeline.find(([key]) => steps[key] === "running");
   const currentLabel = failed ? `Couldn’t finish ${failed[1].toLowerCase()}`
-    : running?.[1] || (completed === STEPS.length ? "Draft ready" : "Preparing your draft");
-  const percentage = Math.round((completed / STEPS.length) * 100);
+    : running?.[1] || (completed === pipeline.length ? "Draft ready" : "Preparing your draft");
+  const percentage = Math.round((completed / pipeline.length) * 100);
   return <motion.section className="rt-progress-card" aria-label="Resume draft progress"
     initial={prefersReduced ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
     transition={{ duration: prefersReduced ? 0 : .2 }}>
     <div className="rt-pipeline-head">
       <div><strong>{currentLabel}</strong><span>Preparing your draft · progress is based on completed steps.</span></div>
-      <span className="rt-pipeline-count">{completed} of {STEPS.length} steps</span>
+      <span className="rt-pipeline-count">{completed} of {pipeline.length} steps</span>
     </div>
     <div className="rt-progress-overview">
       <div className="rt-progress-ring" role="progressbar" aria-label="Draft progress" aria-valuemin="0"
@@ -294,17 +295,17 @@ function StepList({ steps, onRetry }) {
       <div className="rt-progress-track" aria-hidden="true"><span style={{ width: `${percentage}%` }} /></div>
     </div>
     <ol className="rt-pipeline" aria-live="polite" aria-atomic="false">
-      {STEPS.map(([key, label], index) => {
+      {pipeline.map(([key, label], index) => {
         const state = steps[key] || "pending";
         return <li key={key} className={`rt-pipe-row is-${state}`} aria-current={state === "running" ? "step" : undefined}>
           <span className="rt-pipe-marker" aria-hidden="true">
             {state === "done" ? <CheckCircle2 size={19} /> : state === "failed" ? <XCircle size={19} /> :
               state === "running" ? <LoaderCircle className="spin" size={19} /> : <span>{index + 1}</span>}
           </span>
-          {index < STEPS.length - 1 && <span className="rt-pipe-connector" aria-hidden="true" />}
+          {index < pipeline.length - 1 && <span className="rt-pipe-connector" aria-hidden="true" />}
           <span className="rt-pipe-copy"><strong>{label}</strong><span>{STEP_COPY[key]}</span></span>
           <span className="rt-pipe-state">{state === "running" ? "Working" : state === "done" ? "Done" : state === "failed" ? "Needs retry" : "Waiting"}</span>
-          {state === "failed" && <button type="button" className="rt-ghost rt-step-retry" onClick={onRetry}>Retry</button>}
+          {state === "failed" && onRetry && <button type="button" className="rt-ghost rt-step-retry" onClick={onRetry}>Retry</button>}
         </li>;
       })}
     </ol>
@@ -323,7 +324,7 @@ async function readSteps(response, onStep) {
       const event = JSON.parse(line);
       if (event.error) throw new Error(event.error);
       if (event.result) return event.result;
-      onStep(event);
+      if (event.step) onStep(event);
     }
     if (done) throw new Error("The connection closed before the draft was ready. Please retry.");
   }
@@ -657,6 +658,7 @@ export default function ResumeTool({ api, externalView, onViewChange, onHistoryS
 
   const runTailor = async (answers = questionAnswers) => {
     if (!analysisIsCurrent || !projectComplete) return;
+    setRetryGeneral(false);
     setStage("tailoring");
     setSteps({});
     setError("");
@@ -718,6 +720,8 @@ export default function ResumeTool({ api, externalView, onViewChange, onHistoryS
 
   const runGeneralTailor = async () => {
     if (!canTailorGeneral) return;
+    setRetryGeneral(true);
+    setSteps({ parse: "running" });
     setStage("tailoring");
     setError("");
     setAnalysis(null);
@@ -734,13 +738,22 @@ export default function ResumeTool({ api, externalView, onViewChange, onHistoryS
       if (generationId) form.append("generation_id", generationId);
       if (mode === "file") form.append("file", file);
       else form.append("resume_text", pasted.trim());
-      const res = await fetch(`${api}/api/resume/tailor-general`, { method: "POST", body: form });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Couldn't generate the resume.");
+      const res = await fetch(`${api}/api/resume/tailor-general?stream=true`, { method: "POST", body: form });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(typeof data.detail === "string" ? data.detail : "Couldn't generate the resume.");
+      }
+      const data = res.headers.get("content-type")?.includes("application/x-ndjson")
+        ? await readSteps(res, ({ step, status }) => setSteps((all) => ({ ...all, [step]: status })))
+        : await res.json();
       setResult(data);
       setStage("done");
     } catch (err) {
-      setError(err.message || "Couldn't generate the resume.");
+      const connectionError = err instanceof TypeError || ["AbortError", "TimeoutError"].includes(err.name);
+      setError(connectionError
+        ? "The connection timed out or was interrupted. Your inputs are still here. Please retry the draft."
+        : err.message || "Couldn't generate the resume.");
+      setSteps(all => Object.fromEntries(Object.entries(all).map(([key, value]) => [key, value === "running" ? "failed" : value])));
       setRetryGeneral(true); setStage("failed");
     }
   };
@@ -1189,13 +1202,13 @@ export default function ResumeTool({ api, externalView, onViewChange, onHistoryS
           </section>
         )}
         {stage === "tailoring" && (
-          <section className="rt-results rt-pipeline-card" aria-live="polite">
-            <StepList steps={steps} onRetry={runTailor} />
+          <section className="rt-results rt-pipeline-card" role="status" aria-live="polite">
+            <StepList steps={steps} general={retryGeneral} />
           </section>
         )}
         {stage === "failed" && <section className="rt-results rt-pipeline-card rt-failed-card" role="alert" aria-live="assertive">
           <div className="rt-failed-heading"><XCircle size={20} /><div><h3>We couldn’t finish this draft</h3><p>{error || "Your inputs are still here. Retry the failed step or review the inputs."}</p></div></div>
-          {!retryGeneral && <StepList steps={steps} onRetry={() => runTailor()} />}
+          <StepList steps={steps} general={retryGeneral} />
           <div className="rt-failed-actions">
             <button type="button" className="rt-primary" onClick={() => retryGeneral ? runGeneralTailor() : runTailor()}>Retry draft</button>
             <button type="button" className="rt-ghost" onClick={() => {setError(""); setStage(analysis ? "analyzed" : "input");}}>Review inputs</button>

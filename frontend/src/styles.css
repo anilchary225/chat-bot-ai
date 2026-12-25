@@ -9127,3 +9127,81 @@ button.adm-alert { cursor: pointer; }
   .indus-shell .adm-search input { flex: 1; min-width: 0; }
   .indus-shell .adm-stat strong { max-width: 100%; overflow-wrap: anywhere; }
 }
+
+/* ATS tailoring on phones: one full-width progress surface, no clipped controls. */
+@media (max-width: 700px) {
+  .indus-shell .resume-tool:not(.resume-tool--builder) {
+    min-width: 0;
+    padding-inline: 12px;
+  }
+  .indus-shell .resume-tool:not(.resume-tool--builder) .rt-inputs {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .indus-shell .resume-tool:not(.resume-tool--builder) .rt-card {
+    padding: 12px;
+    min-width: 0;
+    min-height: 0;
+  }
+  .indus-shell .resume-tool:not(.resume-tool--builder) .rt-card-head,
+  .indus-shell .resume-tool:not(.resume-tool--builder) .rt-profile-right {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .indus-shell .resume-tool:not(.resume-tool--builder) .rt-drop {
+    min-height: 140px;
+    min-width: 0;
+    padding: 14px;
+  }
+  .indus-shell .resume-tool:not(.resume-tool--builder) .rt-file,
+  .indus-shell .resume-tool:not(.resume-tool--builder) .rt-file > span {
+    min-width: 0;
+  }
+  .indus-shell .resume-tool:not(.resume-tool--builder) textarea.rt-text { min-height: 156px; font-size: 16px; }
+  .indus-shell .resume-tool:not(.resume-tool--builder) input.rt-text { min-height: 44px; font-size: 16px; }
+  .indus-shell .resume-tool:not(.resume-tool--builder) .rt-tabs { flex-wrap: wrap; max-width: 100%; }
+  .indus-shell .resume-tool:not(.resume-tool--builder) .rt-tabs button { min-height: 44px; }
+  .indus-shell .resume-tool:not(.resume-tool--builder) .rt-actions > button {
+    min-width: 0;
+    min-height: 46px;
+    white-space: normal;
+    text-align: center;
+    justify-content: center;
+  }
+  .indus-shell .resume-tool .rt-pipeline-card:not(.rt-question-stage) {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    min-width: 0;
+    width: 100%;
+    box-shadow: none;
+  }
+  .indus-shell .resume-tool .rt-progress-card {
+    min-width: 0;
+    width: 100%;
+    padding: 14px 12px;
+  }
+  .indus-shell .resume-tool .rt-pipeline-head {
+    flex-direction: row;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .indus-shell .resume-tool .rt-pipeline-head > div { flex: 1 1 130px; min-width: 0; }
+  .indus-shell .resume-tool .rt-pipeline-count { flex: none; white-space: nowrap; }
+  .indus-shell .resume-tool .rt-pipe-row {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    gap: 8px;
+    min-height: 52px;
+    padding: 8px 4px;
+  }
+  .indus-shell .resume-tool .rt-pipe-marker { width: 28px; height: 28px; }
+  .indus-shell .resume-tool .rt-pipe-connector { left: 18px; top: 38px; bottom: -18px; }
+  .indus-shell .resume-tool .rt-pipe-copy strong { font-size: 13px; overflow-wrap: anywhere; }
+  .indus-shell .resume-tool .rt-pipe-copy > span { display: none; }
+  .indus-shell .resume-tool .rt-pipe-row:is(.is-running,.is-failed) .rt-pipe-copy > span { display: block; }
+  .indus-shell .resume-tool .rt-pipe-state { display: block; font-size: 11px; }
+  .indus-shell .resume-tool .rt-failed-heading { min-width: 0; overflow-wrap: anywhere; }
+  .indus-shell .resume-tool .rt-failed-actions { width: 100%; flex-wrap: wrap; }
+  .indus-shell .resume-tool .rt-failed-actions button { flex: 1 1 120px; min-height: 44px; justify-content: center; }
+}
