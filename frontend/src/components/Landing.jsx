@@ -1,3 +1,4 @@
+import ChristmasGreeting, { ChristmasSnow } from "./ChristmasGreeting";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { animate, motion, AnimatePresence, LayoutGroup, useInView, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import {
@@ -2108,9 +2109,11 @@ function NewHero({ onSignIn, ready = true }) {
   return (
     <section id="overview" className="new-hero" aria-labelledby="hero-title">
       <GridRise />
+      <ChristmasSnow />
       <div className="new-hero-bottom-fade" aria-hidden="true" />
       {ready && (
         <div className="new-hero-center">
+          <ChristmasGreeting />
           <MaskedLinesReveal
             as="div"
             className="new-hero-eyebrow"

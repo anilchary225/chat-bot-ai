@@ -1,3 +1,4 @@
+import ChristmasGreeting from "./components/ChristmasGreeting";
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import {
   AnimatePresence, LayoutGroup, MotionConfig, motion, useMotionValue, useSpring
@@ -226,6 +227,7 @@ function Welcome({ onPick, name }) {
 
   return (
     <div className="welcome">
+      <ChristmasGreeting />
       <motion.div
         className="welcome-orb"
         initial={{ opacity: 0, scale: 0.6, filter: "blur(12px)" }}

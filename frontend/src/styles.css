@@ -9205,3 +9205,116 @@ button.adm-alert { cursor: pointer; }
   .indus-shell .resume-tool .rt-failed-actions { width: 100%; flex-wrap: wrap; }
   .indus-shell .resume-tool .rt-failed-actions button { flex: 1 1 120px; min-height: 44px; justify-content: center; }
 }
+
+/* Shared mobile rhythm for the resume workspace: separate adjacent cards. */
+@media (max-width: 700px) {
+  .resume-home .resume-entry {
+    margin-block: 10px;
+    padding: 6px 8px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    min-width: 0;
+  }
+  .resume-home .resume-entry .resume-open { padding: 12px 4px; }
+  .resume-home .resume-entry .resume-remove { flex: 0 0 44px; }
+  .indus-shell .resume-tool .rt-result-full {
+    display: grid;
+    gap: 14px;
+    padding: 14px 12px;
+  }
+  .indus-shell .resume-tool .rt-result-full > * {
+    min-width: 0;
+    margin-block: 0;
+  }
+  .indus-shell .resume-tool .rt-result-full .rt-panel { padding: 12px; }
+  .indus-shell .resume-tool .rt-result-full .rt-result-head { gap: 12px; }
+  .indus-shell .resume-tool .rt-pipeline-card { gap: 14px; }
+  .indus-shell .resume-tool .rt-failed-heading {
+    width: 100%;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 14px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+  }
+  .indus-shell .resume-tool .rt-failed-heading svg { flex: 0 0 auto; color: #c2413a; }
+  .indus-shell .resume-tool .rt-failed-heading h3 { margin: 0 0 6px; font-size: 15px; }
+  .indus-shell .resume-tool .rt-failed-heading p { margin: 0; font-size: 13px; line-height: 1.5; }
+  .indus-shell .resume-tool .rt-failed-actions { display: flex; gap: 10px; }
+  .indus-shell .resume-tool--builder { padding-inline: 12px; }
+  .indus-shell .resume-tool--builder .rb-builder,
+  .indus-shell .resume-tool--builder .rb-workspace,
+  .indus-shell .resume-tool--builder .rb-editor,
+  .indus-shell .resume-tool--builder .rb-section { gap: 14px; }
+  .indus-shell .resume-tool--builder .rb-editor,
+  .indus-shell .resume-tool--builder .rb-preview { padding: 14px 12px; }
+  .indus-shell .resume-tool--builder .rb-option > .rb-entry + .rb-entry { margin-top: 12px; }
+  .indus-shell .resume-tool--builder .rb-grid { gap: 12px; }
+  .indus-shell .resume-tool--builder .rb-field input.rt-text,
+  .indus-shell .resume-tool--builder .rb-field select.rt-text,
+  .indus-shell .resume-tool--builder .rb-field textarea.rt-text { font-size: 16px; min-height: 44px; }
+  .indus-shell .resume-tool--builder .rb-actions > button { min-height: 44px; height: auto; white-space: normal; }
+}
+
+.christmas-greeting {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 16px;
+  padding: 10px 15px;
+  border: 1px solid #bcd6bf;
+  border-radius: 14px;
+  background: #eff7ee;
+  color: #23573c;
+  text-align: left;
+}
+.christmas-greeting-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #dcead9;
+  color: #23573c;
+}
+.christmas-greeting > span:last-child { min-width: 0; display: grid; gap: 2px; }
+.christmas-greeting strong { font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.christmas-greeting small { font-size: 12px; line-height: 1.4; color: #41644b; }
+.resume-home .christmas-greeting { width: 100%; }
+[data-theme="dark"] .christmas-greeting { color: #d8f2d7; border-color: #426948; background: #213d2c; }
+[data-theme="dark"] .christmas-greeting-icon { background: #33583c; color: #d8f2d7; }
+[data-theme="dark"] .christmas-greeting small { color: #bfd7c0; }
+@media (max-width: 480px) {
+  .christmas-greeting { gap: 9px; padding: 10px; margin-bottom: 14px; }
+}
+
+/* Result notices and question panels must not touch at desktop sizes either. */
+.indus-shell .resume-tool .rt-result-full { display: grid; gap: 14px; }
+.indus-shell .resume-tool .rt-result-full > * { min-width: 0; margin-block: 0; }
+.indus-shell .resume-tool .rt-pipeline-card { gap: 14px; }
+.indus-shell .resume-tool .rb-option > .rb-entry + .rb-entry { margin-top: 12px; }
+
+.christmas-snow { position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; }
+.christmas-snow span {
+  position: absolute;
+  top: -10px;
+  left: var(--flake-left);
+  width: var(--flake-size);
+  height: var(--flake-size);
+  border-radius: 50%;
+  background: #f5fdff;
+  box-shadow: 0 0 2px 1px #90b6d05c;
+  animation: christmas-snowfall var(--flake-duration) linear var(--flake-delay) infinite;
+  opacity: .68;
+}
+@keyframes christmas-snowfall {
+  from { transform: translate3d(0, -10px, 0); }
+  to { transform: translate3d(var(--flake-drift), 110vh, 0); }
+}
+@media (max-width: 700px) { .christmas-snow span:nth-child(n+9) { display: none; } }
+@media (prefers-reduced-motion: reduce) { .christmas-snow { display: none; } }

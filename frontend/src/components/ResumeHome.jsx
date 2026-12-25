@@ -1,3 +1,4 @@
+import ChristmasGreeting from "./ChristmasGreeting";
 import { useEffect, useState } from "react";
 import { FilePenLine, FileText, ScanText, Trash2 } from "lucide-react";
 import WorkspaceBanner from "./WorkspaceBanner";
@@ -60,6 +61,7 @@ export default function ResumeHome({ api, resumes, loading, error, retry, onSele
   const items = draft ? [draft, ...resumes].sort((a, b) => (b.updated_at || b.created_at || "").localeCompare(a.updated_at || a.created_at || "")) : resumes;
   return (
     <div className="resume-home">
+      <ChristmasGreeting />
       <WorkspaceBanner kind="resume" title="Build a resume for your next role"
         description="Start with a guided draft or compare your resume with a job description to see which skills to highlight.">
         <button type="button" onClick={() => onSelect("builder")}><FilePenLine size={17} />{draft ? "Continue draft" : "Guided Resume"}</button>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import "./OrbitPet.css";
+import { isChristmasGreetingDay } from "../utils/seasonalGreeting.js";
 
 // Exact frame counts & timing from /orbit/manifest.json (28 states)
 const STATES = {
@@ -549,10 +550,11 @@ export default function OrbitPet({ pageKey = "home" }) {
       } else if (kind === "wave") {
         s.mode = "greet";
         s.vx = 0;
-        s.modeUntil = now + 2200;
+        const festive = customPayload?.tone === "christmas";
+        s.modeUntil = now + (festive ? 9400 : 2200);
         setSpriteState("waving");
         spawnParticlesFor("waving", 2);
-        if (customPayload) showBubble(customPayload, 2600);
+        if (customPayload) showBubble(customPayload, festive ? 9000 : 2600);
       } else if (kind === "chase") {
         const sparkTarget = Math.min(
           maxX,
@@ -643,7 +645,9 @@ export default function OrbitPet({ pageKey = "home" }) {
     if (hidden) return undefined;
     const quips = PAGE_QUIPS[pageKey] || PAGE_QUIPS.home;
     const t = setTimeout(() => {
-      triggerActivity("wave", quips[0]);
+      triggerActivity("wave", isChristmasGreetingDay()
+        ? { text: "Merry Christmas from Zenoxi! 🎄 Wishing you joy and a bright future.", tone: "christmas" }
+        : quips[0]);
     }, 350);
     return () => clearTimeout(t);
   }, [pageKey, hidden, triggerActivity]);
@@ -1369,13 +1373,27 @@ export default function OrbitPet({ pageKey = "home" }) {
             {bubble && (
               <motion.div
                 key={bubble.text}
-                className={`orbit-pet-bubble${bubble.options?.length ? " is-interactive" : ""}${bubble.tone === "hurt" ? " is-hurt" : ""}`}
+                className={`orbit-pet-bubble${bubble.options?.length ? " is-interactive" : ""}${bubble.tone === "hurt" ? " is-hurt" : ""}${bubble.tone === "christmas" ? " is-christmas" : ""}`}
+                aria-live={bubble.tone === "christmas" ? "polite" : undefined}
                 initial={{ opacity: 0, y: 6, scale: 0.9 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -4, scale: 0.92 }}
                 transition={{ duration: 0.22 }}
               >
                 <span>{bubble.text}</span>
+                {bubble.tone === "christmas" && typeof window.speechSynthesis !== "undefined" && typeof window.SpeechSynthesisUtterance === "function" && (
+                  <button type="button" className="orbit-pet-reply-btn orbit-christmas-listen"
+                    onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}
+                    onKeyDown={e => e.stopPropagation()}
+                    onClick={e => {
+                      e.stopPropagation();
+                      if (window.speechSynthesis.speaking) return;
+                      const message = new SpeechSynthesisUtterance("Merry Christmas from Zenoxi! Wishing you joy and a bright future.");
+                      message.lang = "en-US";
+                      message.rate = 0.95;
+                      window.speechSynthesis.speak(message);
+                    }}>Listen to greeting</button>
+                )}
                 {bubble.options?.length > 0 && (
                   <div className="orbit-pet-bubble-replies">
                     {bubble.options.map((opt) => (
