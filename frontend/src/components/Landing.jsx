@@ -1,4 +1,5 @@
 import ChristmasGreeting, { ChristmasSnow } from "./ChristmasGreeting";
+import { useNewYearCelebration, NewYearEffects, NewYearGreeting } from "./NewYearCelebration";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { animate, motion, AnimatePresence, LayoutGroup, useInView, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import {
@@ -2106,14 +2107,17 @@ function NewNavBar({ onSignIn, introPhase = "done" }) {
 
 function NewHero({ onSignIn, ready = true }) {
   const reduce = useReducedMotion();
+  const celebrating = useNewYearCelebration();
   return (
-    <section id="overview" className="new-hero" aria-labelledby="hero-title">
+    <section id="overview" className={`new-hero${celebrating ? " is-new-year" : ""}`} aria-labelledby="hero-title">
       <GridRise />
       <ChristmasSnow />
+      {celebrating && ready && <NewYearEffects />}
       <div className="new-hero-bottom-fade" aria-hidden="true" />
       {ready && (
         <div className="new-hero-center">
           <ChristmasGreeting listen />
+          {celebrating && <NewYearGreeting />}
           <MaskedLinesReveal
             as="div"
             className="new-hero-eyebrow"

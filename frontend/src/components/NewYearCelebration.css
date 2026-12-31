@@ -1,0 +1,43 @@
+/* Midnight Gold: a seasonal layer above the existing grid, below interactive hero content. */
+.new-hero.is-new-year .new-hero-center { margin-top: -32px; }
+.zen-new-year-effects { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 4; }
+.zen-new-year-greeting { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 0 auto 22px; color: #80551d; isolation: isolate; animation: zen-new-year-reveal .84s cubic-bezier(.16, 1, .3, 1) both; }
+.zen-new-year-greeting-line { display: flex; align-items: center; justify-content: center; gap: 12px; font-size: clamp(12px, 1.5vw, 15px); letter-spacing: .045em; font-weight: 650; }
+.zen-new-year-rule { display: block; width: clamp(26px, 5vw, 62px); height: 1px; background: linear-gradient(90deg, transparent, #bb8b42); }
+.zen-new-year-rule:last-child { transform: scaleX(-1); }
+.zen-new-year-number { display: flex; align-items: center; justify-content: center; gap: clamp(8px, 1.6vw, 20px); }
+.zen-new-year-digits { font-family: "Geist", "Inter", system-ui, sans-serif; font-size: clamp(50px, 8.3vw, 94px); line-height: .92; letter-spacing: -.085em; font-weight: 760; padding: 0 .09em .06em .02em; background: linear-gradient(112deg, #6e441b 4%, #b87d2d 24%, #e5b95e 42%, #92602a 56%, #ba7e32 74%, #80511e 95%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: zen-new-year-metal 3.7s ease-out .35s both; }
+.zen-new-year-star { font-size: clamp(15px, 2.3vw, 29px); color: #b9863e; text-shadow: 0 0 14px rgba(203, 157, 63, .24); animation: zen-new-year-twinkle 2.8s ease-in-out 3; }
+.zen-new-year-star:last-child { animation-delay: .7s; }
+.zen-new-year-message { font-size: clamp(12px, 1.5vw, 14px); font-weight: 500; color: #786d60; margin-top: 1px; }
+.zen-new-year-firework { position: absolute; left: var(--burst-x); top: var(--burst-y); width: var(--burst-size); height: var(--burst-size); transform: translate(-50%, -50%); opacity: 0; animation: zen-new-year-burst 5.6s cubic-bezier(.15,.75,.35,1) var(--burst-delay) 2; }
+.zen-new-year-firework i { position: absolute; left: 50%; top: 50%; height: var(--ray-length); width: 1.6px; transform-origin: center top; transform: rotate(var(--ray-angle)) translateY(14%); background: linear-gradient(transparent 18%, var(--burst-color) 64%, transparent 100%); border-radius: 10px; filter: drop-shadow(0 0 3px var(--burst-color)); }
+.zen-new-year-firework-core { position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; transform: translate(-50%,-50%); background: var(--burst-color); border-radius: 50%; box-shadow: 0 0 22px 4px var(--burst-color); }
+.zen-new-year-confetti { position: absolute; left: var(--piece-x); top: 10%; width: var(--piece-size); height: calc(var(--piece-size) * 2.25); background: var(--piece-color); border-radius: 1.5px; opacity: 0; animation: zen-new-year-fall var(--piece-duration) cubic-bezier(.17,.5,.65,.9) var(--piece-delay) 2; }
+.zen-new-year-confetti.is-spark { border-radius: 50%; height: var(--piece-size); box-shadow: 0 0 8px 1px var(--piece-color); }
+.zen-new-year-side-star { position: absolute; font-size: 27px; color: #b58a4e; opacity: .38; }
+.zen-new-year-side-star.is-left { left: 18%; top: 53%; }
+.zen-new-year-side-star.is-right { right: 17%; top: 48%; }
+[data-theme="dark"] .zen-new-year-greeting { color: #f0d398; }
+[data-theme="dark"] .zen-new-year-digits { background-image: linear-gradient(112deg, #8b6336 4%, #cfaa6d 25%, #fff0c4 43%, #c69e57 59%, #f9da8f 77%, #a97937 96%); filter: drop-shadow(0 3px 20px rgba(207,167,88,.17)); }
+[data-theme="dark"] .zen-new-year-message { color: #bdb5a7; }
+[data-theme="dark"] .zen-new-year-star { color: #f0c779; }
+@keyframes zen-new-year-reveal { 0% { opacity: 0; transform: translateY(-8px) scale(.96); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes zen-new-year-metal { 0% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
+@keyframes zen-new-year-twinkle { 0%, 100% { transform: scale(.8) rotate(-6deg); opacity: .55; } 50% { transform: scale(1.1) rotate(8deg); opacity: 1; } }
+@keyframes zen-new-year-burst { 0%, 8% { transform: translate(-50%, -50%) scale(.06); opacity: 0; } 18% { opacity: .82; } 28% { transform: translate(-50%, -50%) scale(.72); opacity: .68; } 54%, 100% { transform: translate(-50%, -50%) scale(1.12); opacity: 0; } }
+@keyframes zen-new-year-fall { 0% { transform: translateY(-90px) rotate(var(--piece-angle)); opacity: 0; } 14% { opacity: .72; } 72% { opacity: .5; } 100% { transform: translate(var(--piece-drift), 66vh) rotate(calc(var(--piece-angle) + 430deg)); opacity: 0; } }
+@media (max-width: 700px) {
+  .new-hero.is-new-year .new-hero-center { margin-top: -18px; }
+  .zen-new-year-greeting { margin-bottom: 17px; }
+  .zen-new-year-digits { font-size: clamp(47px, 13vw, 67px); }
+  .zen-new-year-greeting-line { gap: 8px; }
+  .zen-new-year-confetti:nth-of-type(n+16) { display: none; }
+  .zen-new-year-firework:nth-child(n+3) { display: none; }
+  .zen-new-year-firework { opacity: .75; }
+  .zen-new-year-side-star { font-size: 17px; opacity: .24; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .zen-new-year-firework, .zen-new-year-confetti { display: none; }
+  .zen-new-year-greeting, .zen-new-year-digits, .zen-new-year-star { animation: none; }
+}
